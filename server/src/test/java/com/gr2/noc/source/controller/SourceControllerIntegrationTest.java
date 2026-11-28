@@ -439,6 +439,7 @@ class SourceControllerIntegrationTest {
             mockMvc.perform(get("/api/sources/" + id))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status", is("ERROR")))
+                    .andExpect(jsonPath("$.lastSyncAt").value(nullValue()))
                     .andExpect(jsonPath("$.lastSyncMessage", containsString("Token")))
                     .andExpect(jsonPath("$.retryAttempts", is(1)));
         }

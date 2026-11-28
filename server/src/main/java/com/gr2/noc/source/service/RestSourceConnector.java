@@ -123,25 +123,34 @@ public class RestSourceConnector implements SourceConnector {
         }
 
         long ingested = 0;
-        int skipped = 0;
+        int failed = 0;
         int failedMessages = 0;
         String firstError = null;
         for (IngestResult result : ingestionService.ingestBatch(messages)) {
             if (result.success()) {
                 ingested += result.recordsIngested();
-                skipped += result.recordsFailed();
+                failed += result.recordsFailed();
             } else {
                 failedMessages++;
+                failed++;
                 if (firstError == null) {
                     firstError = result.message();
                 }
             }
         }
-        if (failedMessages > 0) {
+        if (!messages.isEmpty() && failedMessages == messages.size()) {
             return SyncFetchResult.failed(
+                    failedMessages + "/" + messages.size() + " thông điệp xử lý thất bại: " + firstError,
+                    ingested,
+                    failed);
+        }
+        if (failedMessages > 0) {
+            return SyncFetchResult.partialSuccess(
+                    ingested,
+                    failed,
                     failedMessages + "/" + messages.size() + " thông điệp xử lý thất bại: " + firstError);
         }
-        return SyncFetchResult.success(ingested, skipped);
+        return SyncFetchResult.success(ingested, failed);
     }
 
     private URI buildUri(ExternalSource source, Instant since) {

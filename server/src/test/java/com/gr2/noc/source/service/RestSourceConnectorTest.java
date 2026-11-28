@@ -175,14 +175,31 @@ class RestSourceConnectorTest {
     }
 
     @Test
-    @DisplayName("Should fail when part of the batch cannot be ingested")
-    void shouldFailOnPartialBatchFailure() {
+    @DisplayName("Should complete with partial success when part of the batch cannot be ingested")
+    void shouldCompleteWithPartialSuccessWhenPartOfBatchFails() {
         responseBody = "[" + SNAPSHOT_MESSAGE + ",{\"type\":\"alarm\"}]";
 
         SyncFetchResult result = connector.fetch(restSource(), null);
 
-        assertFalse(result.success());
+        assertTrue(result.success());
+        assertEquals(1, result.recordsFetched());
+        assertEquals(1, result.recordsFailed());
         assertTrue(result.message().contains("1/2"));
+        assertTrue(result.message().contains("payload"));
+        verify(telemetryService).recordSnapshot(eq("DEV-RST-1"), any());
+    }
+
+    @Test
+    @DisplayName("Should fail when every message in the batch fails")
+    void shouldFailWhenAllBatchMessagesFail() {
+        responseBody = "[{\"type\":\"alarm\"},{\"type\":\"unknown.type\",\"payload\":{}}]";
+
+        SyncFetchResult result = connector.fetch(restSource(), null);
+
+        assertFalse(result.success());
+        assertEquals(0, result.recordsFetched());
+        assertEquals(2, result.recordsFailed());
+        assertTrue(result.message().contains("2/2"));
         assertTrue(result.message().contains("payload"));
     }
 

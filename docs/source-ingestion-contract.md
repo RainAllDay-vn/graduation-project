@@ -20,7 +20,8 @@ NOC supports one unified ingestion pipeline (`SourceIngestionService`) across tw
   - Single JSON message object, or a JSON array of message objects
 - **Batch ordering & partial-batch rule:**
   - Array batches are ordered by dependency tier before execution (`node.discovered` → `node.status` → `link.discovered` / `service.discovered` → `link.status` / `service.status` / `service.dependency` → `telemetry.*` / `alarm` → `link.removed` → `node.removed`).
-  - If **any** message in a REST batch fails, the sync run is marked `FAILED`, the source moves to `ERROR` (manual `/resync` recovers it), and `RestPollingScheduler` skips `ERROR` sources.
+  - On **partial failure** (at least one message in a REST batch succeeds and others fail), valid messages are ingested, the sync run is marked `SUCCESS` with `recordsFetched` / `recordsFailed` counts and the first error summary in `message` / `lastSyncMessage`, the source remains `ACTIVE`, and `lastSyncAt` advances.
+  - If **all** messages in a REST batch fail (or the endpoint/response itself fails), the sync run is marked `FAILED` (preserving `recordsFetched` / `recordsFailed`), `lastSyncAt` is **not** advanced (so missed events are not skipped on recovery), the source moves to `ERROR` (manual `/resync` recovers it), and `RestPollingScheduler` skips `ERROR` sources.
 - **Simulated mode (`app.sources.sync.simulated=true`):** Uses `SimulatedSourceConnector`, emitting 5 deterministic records (`1` snapshot + `3` latency points + `1` alarm) for `DEV-SIM-1..6`.
 
 ### RabbitMQ Push (`type: "MQ"`)

@@ -44,24 +44,34 @@ public class SimulatedSourceConnector implements SourceConnector {
         String deviceId = "DEV-SIM-" + (1 + Math.floorMod(seed, 6));
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
+        List<String> messages = sampleMessages(deviceId, seed, now);
         long ingested = 0;
+        int failed = 0;
         int failedMessages = 0;
         String firstError = null;
-        for (String raw : sampleMessages(deviceId, seed, now)) {
+        for (String raw : messages) {
             IngestResult result = ingestionService.ingest(raw);
             if (result.success()) {
                 ingested += result.recordsIngested();
+                failed += result.recordsFailed();
             } else {
                 failedMessages++;
+                failed++;
                 if (firstError == null) {
                     firstError = result.message();
                 }
             }
         }
-        if (failedMessages > 0) {
-            return SyncFetchResult.failed("Thông điệp mô phỏng xử lý thất bại: " + firstError);
+        if (failedMessages == messages.size()) {
+            return SyncFetchResult.failed("Thông điệp mô phỏng xử lý thất bại: " + firstError, ingested, failed);
         }
-        return SyncFetchResult.success(ingested, 0);
+        if (failedMessages > 0) {
+            return SyncFetchResult.partialSuccess(
+                    ingested,
+                    failed,
+                    failedMessages + "/" + messages.size() + " thông điệp mô phỏng xử lý thất bại: " + firstError);
+        }
+        return SyncFetchResult.success(ingested, failed);
     }
 
     private List<String> sampleMessages(String deviceId, int seed, Instant now) {

@@ -12,20 +12,19 @@ import com.gr2.noc.source.model.ExternalSource;
 import com.gr2.noc.source.model.SourceSyncRecord;
 import com.gr2.noc.source.repository.ExternalSourceRepository;
 import com.gr2.noc.source.repository.SourceSyncRecordRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class SourceSyncService {
 
     private static final int MAX_HISTORY_PAGE_SIZE = 100;
@@ -34,6 +33,21 @@ public class SourceSyncService {
     private final SourceSyncRecordRepository syncRecordRepository;
     private final SourceConnector connector;
     private final ApplicationEventPublisher eventPublisher;
+    private final TransactionTemplate transactionTemplate;
+
+    public SourceSyncService(
+            ExternalSourceRepository sourceRepository,
+            SourceSyncRecordRepository syncRecordRepository,
+            SourceConnector connector,
+            ApplicationEventPublisher eventPublisher,
+            PlatformTransactionManager transactionManager
+    ) {
+        this.sourceRepository = sourceRepository;
+        this.syncRecordRepository = syncRecordRepository;
+        this.connector = connector;
+        this.eventPublisher = eventPublisher;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
 
     public void assertSourceExists(String id) {
         findSource(id);
@@ -55,8 +69,32 @@ public class SourceSyncService {
         return SyncHistoryPage.from(recordPage);
     }
 
-    @Transactional
     public SyncRunSummary syncNow(String id, SyncTriggerType trigger) {
+        SyncRunContext context = transactionTemplate.execute(status -> startSyncRun(id, trigger));
+        if (context == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sync run");
+        }
+
+        SyncFetchResult result;
+        try {
+            result = connector.fetch(context.source(), context.since());
+        } catch (Exception e) {
+            result = SyncFetchResult.failed("Lỗi không xác định khi đồng bộ: " + e.getMessage());
+        }
+        SyncFetchResult finalResult = result != null
+                ? result
+                : SyncFetchResult.failed("Lỗi không xác định khi đồng bộ");
+        Instant finishedAt = Instant.now();
+
+        SyncRunSummary summary = transactionTemplate.execute(
+                status -> finishSyncRun(context.source().getId(), context.runId(), finalResult, finishedAt));
+        if (summary == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to finalize sync run");
+        }
+        return summary;
+    }
+
+    private SyncRunContext startSyncRun(String id, SyncTriggerType trigger) {
         ExternalSource source = findSource(id);
         if (source.getType() == SourceType.MQ) {
             throw new ResponseStatusException(
@@ -84,37 +122,41 @@ public class SourceSyncService {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sync run");
         }
         syncRecordRepository.save(run);
+        return new SyncRunContext(source, run.getId(), source.getLastSyncAt());
+    }
 
-        SyncFetchResult result;
-        try {
-            result = connector.fetch(source, source.getLastSyncAt());
-        } catch (Exception e) {
-            result = SyncFetchResult.failed("Lỗi không xác định khi đồng bộ: " + e.getMessage());
-        }
-        Instant finishedAt = Instant.now();
+    private SyncRunSummary finishSyncRun(
+            String sourceId,
+            String runId,
+            SyncFetchResult result,
+            Instant finishedAt
+    ) {
+        ExternalSource source = findSource(sourceId);
+        SourceSyncRecord run = syncRecordRepository.findById(runId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Sync run not found with ID: " + runId));
+
+        run.setRecordsFetched(result.recordsFetched());
+        run.setRecordsFailed(result.recordsFailed());
+        run.setMessage(result.message());
+        run.setFinishedAt(finishedAt);
+        run.setUpdatedAt(finishedAt);
 
         if (result.success()) {
             run.setStatus(SyncStatus.SUCCESS);
-            run.setRecordsFetched(result.recordsFetched());
-            run.setRecordsFailed(result.recordsFailed());
-            run.setFinishedAt(finishedAt);
             source.setStatus(SourceStatus.ACTIVE);
             source.setLastSyncAt(finishedAt);
             source.setLastSyncStatus(SyncStatus.SUCCESS);
-            source.setLastSyncMessage(null);
+            source.setLastSyncMessage(result.message());
             source.setRetryAttempts(0);
         } else {
             run.setStatus(SyncStatus.FAILED);
-            run.setMessage(result.message());
-            run.setFinishedAt(finishedAt);
             source.setStatus(SourceStatus.ERROR);
-            source.setLastSyncAt(finishedAt);
             source.setLastSyncStatus(SyncStatus.FAILED);
             source.setLastSyncMessage(result.message());
             source.setRetryAttempts(source.getRetryAttempts() + 1);
         }
 
-        run.setUpdatedAt(finishedAt);
         syncRecordRepository.save(run);
         sourceRepository.save(source);
         SyncRunSummary summary = SyncRunSummary.from(run);
@@ -129,6 +171,9 @@ public class SourceSyncService {
                         .build()
         ));
         return summary;
+    }
+
+    private record SyncRunContext(ExternalSource source, String runId, Instant since) {
     }
 
     private ExternalSource findSource(String id) {
