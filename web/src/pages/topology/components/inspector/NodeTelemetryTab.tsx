@@ -21,7 +21,6 @@ import {
   YAxis,
 } from 'recharts'
 import {
-  getDeviceAvailableMetrics,
   getDeviceMetricTimeseries,
   getDeviceTelemetrySnapshot,
   type DeviceTelemetrySnapshotDetails,
@@ -42,7 +41,6 @@ const WINDOW_MINUTES: Record<TimeWindowKey, number> = {
 
 export interface TelemetryMockData {
   snapshot: DeviceTelemetrySnapshotDetails | null
-  availableMetrics: string[]
   seriesByMetric?: Record<string, TelemetryMetricSeries>
 }
 
@@ -131,28 +129,7 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
     retry: false,
   })
 
-  const metricsQuery = useQuery({
-    queryKey: ['telemetry', 'metrics', node.id],
-    queryFn: () => getDeviceAvailableMetrics(node.id),
-    enabled: !mockTelemetry,
-    staleTime: 30000,
-    retry: false,
-  })
-
   const snapshot = mockTelemetry ? mockTelemetry.snapshot : snapshotQuery.data ?? null
-  const availableMetrics = useMemo(
-    () => (mockTelemetry ? mockTelemetry.availableMetrics : metricsQuery.data ?? []),
-    [mockTelemetry, metricsQuery.data]
-  )
-  const availableMetricUpperSet = useMemo(
-    () => new Set(availableMetrics.map((m) => m.toUpperCase())),
-    [availableMetrics]
-  )
-
-  const findMetricName = (targetUpper: string): string | null => {
-    const found = availableMetrics.find((m) => m.toUpperCase() === targetUpper)
-    return found ?? null
-  }
 
   const collectedAt = snapshot?.collectedAt
   const effectiveAnchor: TimeAnchorMode =
@@ -227,21 +204,25 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
     setNowMillis(Date.now())
     if (!mockTelemetry) {
       snapshotQuery.refetch()
-      metricsQuery.refetch()
       if (selectedMetric) seriesQuery.refetch()
     }
   }
 
-  const cpuMetricKey = findMetricName('CPU')
-  const tempMetricKey = findMetricName('TEMPERATURE')
-  const memMetricKey = findMetricName('MEMORY')
-  const loadMetricKey = findMetricName('LOAD')
+  const resolveMetricKey = (
+    metric: 'CPU' | 'TEMPERATURE' | 'MEMORY' | 'LOAD',
+    hasSnapshotValue: boolean
+  ): string | null => {
+    if (mockTelemetry) {
+      return mockTelemetry.seriesByMetric?.[metric] ? metric : null
+    }
+    return hasSnapshotValue ? metric : null
+  }
 
-  // Any timeseries metrics not already bound to one of the standard snapshot cards
-  const extraTimeseriesMetrics = availableMetrics.filter((m) => {
-    const u = m.toUpperCase()
-    return u !== 'CPU' && u !== 'TEMPERATURE' && u !== 'MEMORY' && u !== 'LOAD'
-  })
+  const cpuMetricKey = resolveMetricKey('CPU', snapshot?.cpuPercent != null)
+  const tempMetricKey = resolveMetricKey('TEMPERATURE', snapshot?.temperatureCelsius != null)
+  const memMetricKey = resolveMetricKey('MEMORY', snapshot?.memoryPercent != null)
+  const loadMetricKey = resolveMetricKey('LOAD', snapshot?.loadPercentage != null)
+  const hasAnyChartMetric = Boolean(cpuMetricKey || tempMetricKey || memMetricKey || loadMetricKey)
 
   const isLoadingSnapshot = !mockTelemetry && snapshotQuery.isLoading
 
@@ -461,7 +442,7 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
             >
               <div className="flex items-center justify-between">
                 <Cpu className="w-3 h-3 text-sky-500" />
-                {availableMetricUpperSet.has('CPU') && (
+                {Boolean(cpuMetricKey) && (
                   <span className="font-mono text-[7.5px] font-bold px-1 rounded bg-sky-500/15 text-sky-600 dark:text-sky-400">
                     TS
                   </span>
@@ -503,7 +484,7 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
             >
               <div className="flex items-center justify-between">
                 <HardDrive className="w-3 h-3 text-violet-400" />
-                {availableMetricUpperSet.has('MEMORY') && (
+                {Boolean(memMetricKey) && (
                   <span className="font-mono text-[7.5px] font-bold px-1 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
                     TS
                   </span>
@@ -545,7 +526,7 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
             >
               <div className="flex items-center justify-between">
                 <Thermometer className="w-3 h-3 text-amber-500" />
-                {availableMetricUpperSet.has('TEMPERATURE') && (
+                {Boolean(tempMetricKey) && (
                   <span className="font-mono text-[7.5px] font-bold px-1 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">
                     TS
                   </span>
@@ -569,31 +550,6 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
               </div>
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Extra ingested timeseries metric chips (if any beyond CPU/RAM/Temp/Load) */}
-      {extraTimeseriesMetrics.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {extraTimeseriesMetrics.map((metric) => {
-            const isSelected = selectedMetric === metric
-            return (
-              <button
-                key={metric}
-                type="button"
-                onClick={() => handleMetricToggle(metric)}
-                data-testid={`telemetry-card-${metric}`}
-                className={cn(
-                  'px-2 py-1 rounded font-mono text-[9.5px] font-bold border transition-colors cursor-pointer',
-                  isSelected
-                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-slate-50 dark:bg-[#0b111e] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                )}
-              >
-                {metric} · TS
-              </button>
-            )
-          })}
         </div>
       )}
 
@@ -688,7 +644,7 @@ export const NodeTelemetryTab: React.FC<NodeTelemetryTabProps> = ({
           >
             <LineChartIcon className="w-5 h-5 text-slate-300 dark:text-slate-600 mb-1.5" />
             <p className="font-sans text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
-              {availableMetrics.length > 0
+              {hasAnyChartMetric
                 ? isEn
                   ? 'Select a TS-badged metric card above (e.g. CPU or Temperature) to plot its live timeseries.'
                   : 'Bấm vào chỉ số có nhãn TS phía trên (như CPU, Nhiệt độ) để vẽ biểu đồ đường.'

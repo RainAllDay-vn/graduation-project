@@ -2,12 +2,9 @@ package com.gr2.noc.telemetry.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
-import com.gr2.noc.telemetry.dto.create.RecordTelemetryPointRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.model.DeviceTelemetrySnapshot;
-import com.gr2.noc.telemetry.model.TelemetryTimeseriesPoint;
 import com.gr2.noc.telemetry.repository.DeviceTelemetryRepository;
-import com.gr2.noc.telemetry.repository.TelemetryTimeseriesRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -43,9 +40,6 @@ class TelemetryControllerIntegrationTest {
 
     @Autowired
     private DeviceTelemetryRepository telemetryRepository;
-
-    @Autowired
-    private TelemetryTimeseriesRepository timeseriesRepository;
 
     @Nested
     @DisplayName("GET /api/devices/{deviceId}/telemetry/snapshot")
@@ -131,27 +125,27 @@ class TelemetryControllerIntegrationTest {
     class GetMetricTimeseriesTests {
 
         @Test
-        @DisplayName("Should return 200 OK with metric series and points")
+        @DisplayName("Should return 200 OK with snapshot-backed metric series and points")
         void shouldReturnTimeseriesPoints() throws Exception {
             Instant now = Instant.now();
 
-            TelemetryTimeseriesPoint pt1 = TelemetryTimeseriesPoint.builder()
+            DeviceTelemetrySnapshot s1 = DeviceTelemetrySnapshot.builder()
                     .deviceId("SW-TEST-TIMESERIES")
-                    .metricName("CPU")
-                    .value(65.0)
-                    .unit("%")
-                    .timestamp(now.minus(30, ChronoUnit.MINUTES))
+                    .collectedAt(now.minus(30, ChronoUnit.MINUTES))
+                    .operStatus(OperStatus.UP)
+                    .cpuPercent(65.0)
+                    .temperatureCelsius(45.0)
                     .build();
 
-            TelemetryTimeseriesPoint pt2 = TelemetryTimeseriesPoint.builder()
+            DeviceTelemetrySnapshot s2 = DeviceTelemetrySnapshot.builder()
                     .deviceId("SW-TEST-TIMESERIES")
-                    .metricName("CPU")
-                    .value(78.5)
-                    .unit("%")
-                    .timestamp(now.minus(10, ChronoUnit.MINUTES))
+                    .collectedAt(now.minus(10, ChronoUnit.MINUTES))
+                    .operStatus(OperStatus.DEGRADED)
+                    .cpuPercent(78.5)
+                    .temperatureCelsius(52.0)
                     .build();
 
-            timeseriesRepository.saveAll(List.of(pt1, pt2));
+            telemetryRepository.saveAll(List.of(s1, s2));
 
             mockMvc.perform(get("/api/devices/{deviceId}/telemetry/timeseries", "SW-TEST-TIMESERIES")
                             .param("metricName", "CPU")
@@ -165,6 +159,15 @@ class TelemetryControllerIntegrationTest {
                     .andExpect(jsonPath("$.points", hasSize(2)))
                     .andExpect(jsonPath("$.points[0].value", is(65.0)))
                     .andExpect(jsonPath("$.points[1].value", is(78.5)));
+
+            mockMvc.perform(get("/api/devices/{deviceId}/telemetry/timeseries", "SW-TEST-TIMESERIES")
+                            .param("metricName", "temperature")
+                            .param("start", now.minus(1, ChronoUnit.HOURS).toString())
+                            .param("end", now.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.metricName", is("TEMPERATURE")))
+                    .andExpect(jsonPath("$.unit", is("°C")))
+                    .andExpect(jsonPath("$.points", hasSize(2)));
         }
 
         @Test
@@ -178,72 +181,13 @@ class TelemetryControllerIntegrationTest {
                             .param("end", now.minus(1, ChronoUnit.HOURS).toString()))
                     .andExpect(status().isBadRequest());
         }
-    }
-
-    @Nested
-    @DisplayName("POST /api/devices/{deviceId}/telemetry/timeseries")
-    class RecordTimeseriesTests {
 
         @Test
-        @DisplayName("Should return 201 Created when batch timeseries points are recorded")
-        void shouldRecordTimeseriesPointsSuccessfully() throws Exception {
-            RecordTelemetryPointRequest p1 = RecordTelemetryPointRequest.builder()
-                    .metricName("CPU")
-                    .value(44.0)
-                    .unit("%")
-                    .timestamp(Instant.now().minus(5, ChronoUnit.MINUTES))
-                    .build();
-
-            RecordTelemetryPointRequest p2 = RecordTelemetryPointRequest.builder()
-                    .metricName("CPU")
-                    .value(55.0)
-                    .unit("%")
-                    .timestamp(Instant.now())
-                    .build();
-
-            mockMvc.perform(post("/api/devices/{deviceId}/telemetry/timeseries", "SW-INGEST-03")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(List.of(p1, p2))))
-                    .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.status", is("SUCCESS")))
-                    .andExpect(jsonPath("$.recordedCount", is(2)));
-
-            List<TelemetryTimeseriesPoint> points = timeseriesRepository
-                    .findByDeviceIdAndMetricNameAndTimestampBetweenOrderByTimestampAsc(
-                            "SW-INGEST-03", "CPU", Instant.now().minus(1, ChronoUnit.HOURS), Instant.now().plus(1, ChronoUnit.MINUTES)
-                    );
-            assertThat(points).hasSize(2);
-        }
-    }
-
-    @Nested
-    @DisplayName("GET /api/devices/{deviceId}/telemetry/metrics")
-    class GetAvailableMetricsTests {
-
-        @Test
-        @DisplayName("Should return 200 OK with distinct list of metric names")
-        void shouldReturnAvailableMetrics() throws Exception {
-            TelemetryTimeseriesPoint pt1 = TelemetryTimeseriesPoint.builder()
-                    .deviceId("SW-METRICS-01")
-                    .metricName("CPU")
-                    .value(50.0)
-                    .timestamp(Instant.now())
-                    .build();
-
-            TelemetryTimeseriesPoint pt2 = TelemetryTimeseriesPoint.builder()
-                    .deviceId("SW-METRICS-01")
-                    .metricName("TEMPERATURE")
-                    .value(45.0)
-                    .timestamp(Instant.now())
-                    .build();
-
-            timeseriesRepository.saveAll(List.of(pt1, pt2));
-
-            mockMvc.perform(get("/api/devices/{deviceId}/telemetry/metrics", "SW-METRICS-01"))
-                    .andExpect(status().isOk())
-                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                    .andExpect(jsonPath("$", hasSize(2)))
-                    .andExpect(jsonPath("$", containsInAnyOrder("CPU", "TEMPERATURE")));
+        @DisplayName("Should return 400 Bad Request when metricName is unsupported")
+        void shouldReturn400WhenMetricUnsupported() throws Exception {
+            mockMvc.perform(get("/api/devices/{deviceId}/telemetry/timeseries", "SW-HN-02")
+                            .param("metricName", "UNKNOWN_METRIC"))
+                    .andExpect(status().isBadRequest());
         }
     }
 }

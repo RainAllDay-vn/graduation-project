@@ -2,7 +2,6 @@ package com.gr2.noc.source.ingest;
 
 public enum IngestPayloadType {
     TELEMETRY_SNAPSHOT("telemetry.snapshot"),
-    TELEMETRY_POINTS("telemetry.points"),
     ALARM("alarm"),
     NODE_DISCOVERED("node.discovered"),
     NODE_STATUS("node.status"),

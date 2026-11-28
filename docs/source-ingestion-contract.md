@@ -22,7 +22,7 @@ NOC supports one unified ingestion pipeline (`SourceIngestionService`) across tw
   - Array batches are ordered by dependency tier before execution (`node.discovered` → `node.status` → `link.discovered` / `service.discovered` → `link.status` / `service.status` / `service.dependency` → `telemetry.*` / `alarm` → `link.removed` → `node.removed`).
   - On **partial failure** (at least one message in a REST batch succeeds and others fail), valid messages are ingested, the sync run is marked `SUCCESS` with `recordsFetched` / `recordsFailed` counts and the first error summary in `message` / `lastSyncMessage`, the source remains `ACTIVE`, and `lastSyncAt` advances.
   - If **all** messages in a REST batch fail (or the endpoint/response itself fails), the sync run is marked `FAILED` (preserving `recordsFetched` / `recordsFailed`), `lastSyncAt` is **not** advanced (so missed events are not skipped on recovery), the source moves to `ERROR` (manual `/resync` recovers it), and `RestPollingScheduler` skips `ERROR` sources.
-- **Simulated mode (`app.sources.sync.simulated=true`):** Uses `SimulatedSourceConnector`, emitting 5 deterministic records (`1` snapshot + `3` latency points + `1` alarm) for `DEV-SIM-1..6`.
+- **Simulated mode (`app.sources.sync.simulated=true`):** Uses `SimulatedSourceConnector`, emitting 2 records (`1` snapshot + `1` alarm) for `DEV-SIM-1..6`.
 
 ### RabbitMQ Push (`type: "MQ"`)
 - **Exchange:** Durable `topic` exchange `noc.sources`
@@ -44,7 +44,7 @@ Every message uses the shared envelope:
 }
 ```
 
-- `type` *(required)*: One of the 12 supported types below.
+- `type` *(required)*: One of the 11 supported types below.
 - `occurredAt` *(optional)*: ISO-8601 timestamp or epoch milliseconds.
 - `payload` *(required)*: JSON object specific to `type`.
 
@@ -58,11 +58,6 @@ Every message uses the shared envelope:
 Inserts a `device_telemetry_snapshots` row.
 - **Required:** `deviceId` (string), `operStatus` (`UP` | `DOWN` | `DEGRADED`)
 - **Optional:** `collectedAt`, `uptimeSeconds`, `loadPercentage`, `routesLearned`, `routesUsed`, `cpuPercent`, `memoryPercent`, `temperatureCelsius`
-
-#### `telemetry.points`
-Inserts rows into `telemetry_timeseries`.
-- **Required:** `deviceId` (string), `points` (non-empty array of `{ "value": number, "timestamp"?: ISO-8601|epochMs, "metricName"?: string, "unit"?: string }`)
-- **Optional:** `metricName` (default if omitted on individual points), `unit`
 
 #### `alarm`
 Inserts an `alarms` row and attaches it to an existing non-closed `Incident` for `deviceId` (or creates an `OPEN` `INC-MQ-*` incident if none exists).

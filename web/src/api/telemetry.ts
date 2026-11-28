@@ -50,16 +50,6 @@ export async function getDeviceTelemetrySnapshot(
 }
 
 /**
- * Fetch distinct metric names that have timeseries points stored for this device.
- */
-export async function getDeviceAvailableMetrics(deviceId: string): Promise<string[]> {
-  const response = await apiClient.get<string[]>(
-    `/devices/${encodeURIComponent(deviceId)}/telemetry/metrics`
-  )
-  return response.data
-}
-
-/**
  * Fetch timeseries points for a specific metric over [start, end].
  */
 export async function getDeviceMetricTimeseries(

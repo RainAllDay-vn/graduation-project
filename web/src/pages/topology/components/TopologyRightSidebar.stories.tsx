@@ -134,7 +134,6 @@ const sampleTelemetryMock: TelemetryMockData = {
     memoryPercent: 62.1,
     temperatureCelsius: 52.0,
   },
-  availableMetrics: ['CPU', 'TEMPERATURE'],
   seriesByMetric: {
     CPU: {
       deviceId: 'AGG-02',

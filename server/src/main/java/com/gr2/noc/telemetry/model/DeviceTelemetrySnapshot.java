@@ -8,7 +8,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "device_telemetry_snapshots", indexes = {
-    @Index(name = "idx_telemetry_device_id", columnList = "device_id")
+    @Index(name = "idx_telemetry_device_collected", columnList = "device_id, collected_at")
 })
 @Getter
 @Setter

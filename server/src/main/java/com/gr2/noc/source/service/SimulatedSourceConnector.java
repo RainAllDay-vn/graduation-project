@@ -96,23 +96,6 @@ public class SimulatedSourceConnector implements SourceConnector {
                 }
                 """.formatted(now, deviceId, 3600 + Math.floorMod(seed, 7200), cpu,
                 routes, Math.max(1, routes - 2), cpu, 40 + Math.floorMod(seed, 30), temperature);
-        String points = """
-                {
-                  "type": "telemetry.points",
-                  "payload": {
-                    "deviceId": "%s",
-                    "metricName": "latency_ms",
-                    "unit": "ms",
-                    "points": [
-                      {"timestamp": "%s", "value": %d.0},
-                      {"timestamp": "%s", "value": %d.0},
-                      {"timestamp": "%s", "value": %d.0}
-                    ]
-                  }
-                }
-                """.formatted(deviceId, now, 5 + Math.floorMod(seed, 20),
-                now.minusSeconds(60), 6 + Math.floorMod(seed, 25),
-                now.minusSeconds(120), 4 + Math.floorMod(seed, 30));
         String alarm = """
                 {
                   "type": "alarm",
@@ -126,7 +109,7 @@ public class SimulatedSourceConnector implements SourceConnector {
                   }
                 }
                 """.formatted(now, deviceId, now);
-        return List.of(snapshot, points, alarm);
+        return List.of(snapshot, alarm);
     }
 
     private String missingTokenMessage(ExternalSource source) {

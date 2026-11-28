@@ -1,13 +1,11 @@
 package com.gr2.noc.telemetry.service;
 
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
-import com.gr2.noc.telemetry.dto.create.RecordTelemetryPointRequest;
 import com.gr2.noc.telemetry.dto.get.DeviceTelemetrySnapshotDetails;
 import com.gr2.noc.telemetry.dto.get.TelemetryMetricSeries;
+import com.gr2.noc.telemetry.dto.get.TelemetryTimeseriesPointDetails;
 import com.gr2.noc.telemetry.model.DeviceTelemetrySnapshot;
-import com.gr2.noc.telemetry.model.TelemetryTimeseriesPoint;
 import com.gr2.noc.telemetry.repository.DeviceTelemetryRepository;
-import com.gr2.noc.telemetry.repository.TelemetryTimeseriesRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,14 +15,27 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class TelemetryServiceImpl implements TelemetryService {
 
+    private record SnapshotMetricSpec(String canonicalName, String unit, Function<DeviceTelemetrySnapshot, Double> extractor) {
+    }
+
+    private static final Map<String, SnapshotMetricSpec> SUPPORTED_METRICS = Map.of(
+            "CPU", new SnapshotMetricSpec("CPU", "%", DeviceTelemetrySnapshot::getCpuPercent),
+            "MEMORY", new SnapshotMetricSpec("MEMORY", "%", DeviceTelemetrySnapshot::getMemoryPercent),
+            "TEMPERATURE", new SnapshotMetricSpec("TEMPERATURE", "°C", DeviceTelemetrySnapshot::getTemperatureCelsius),
+            "LOAD", new SnapshotMetricSpec("LOAD", "%", DeviceTelemetrySnapshot::getLoadPercentage)
+    );
+
     private final DeviceTelemetryRepository telemetryRepository;
-    private final TelemetryTimeseriesRepository timeseriesRepository;
 
     @Override
     public DeviceTelemetrySnapshotDetails getLatestSnapshot(String deviceId) {
@@ -38,6 +49,7 @@ public class TelemetryServiceImpl implements TelemetryService {
 
     @Override
     public TelemetryMetricSeries getMetricTimeseries(String deviceId, String metricName, Instant start, Instant end) {
+        SnapshotMetricSpec spec = resolveMetricSpec(metricName);
         Instant effectiveEnd = (end != null) ? end : Instant.now();
         Instant effectiveStart = (start != null) ? start : effectiveEnd.minus(1, ChronoUnit.HOURS);
 
@@ -48,15 +60,14 @@ public class TelemetryServiceImpl implements TelemetryService {
             );
         }
 
-        List<TelemetryTimeseriesPoint> points = timeseriesRepository
-                .findByDeviceIdAndMetricNameAndTimestampBetweenOrderByTimestampAsc(
-                        deviceId,
-                        metricName,
-                        effectiveStart,
-                        effectiveEnd
-                );
+        List<TelemetryTimeseriesPointDetails> points = telemetryRepository
+                .findByDeviceIdAndCollectedAtBetweenOrderByCollectedAtAsc(deviceId, effectiveStart, effectiveEnd)
+                .stream()
+                .map(snapshot -> toPoint(snapshot, spec))
+                .filter(Objects::nonNull)
+                .toList();
 
-        return TelemetryMetricSeries.from(deviceId, metricName, points);
+        return TelemetryMetricSeries.of(deviceId, spec.canonicalName(), spec.unit(), points);
     }
 
     @Override
@@ -82,29 +93,29 @@ public class TelemetryServiceImpl implements TelemetryService {
         return DeviceTelemetrySnapshotDetails.from(saved);
     }
 
-    @Override
-    @Transactional
-    public int recordTimeseriesPoints(String deviceId, List<RecordTelemetryPointRequest> requests) {
-        if (requests == null || requests.isEmpty()) {
-            return 0;
+    private SnapshotMetricSpec resolveMetricSpec(String metricName) {
+        if (metricName == null || metricName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Metric name is required");
         }
-
-        Instant fallbackTime = Instant.now();
-        List<TelemetryTimeseriesPoint> entities = requests.stream().map(req -> TelemetryTimeseriesPoint.builder()
-                .deviceId(deviceId)
-                .metricName(req.metricName())
-                .value(req.value())
-                .unit(req.unit())
-                .timestamp(req.timestamp() != null ? req.timestamp() : fallbackTime)
-                .build()
-        ).toList();
-
-        timeseriesRepository.saveAll(entities);
-        return entities.size();
+        SnapshotMetricSpec spec = SUPPORTED_METRICS.get(metricName.trim().toUpperCase(Locale.ROOT));
+        if (spec == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unsupported telemetry metric: " + metricName
+            );
+        }
+        return spec;
     }
 
-    @Override
-    public List<String> getAvailableMetrics(String deviceId) {
-        return timeseriesRepository.findDistinctMetricNamesByDeviceId(deviceId);
+    private TelemetryTimeseriesPointDetails toPoint(DeviceTelemetrySnapshot snapshot, SnapshotMetricSpec spec) {
+        Double value = spec.extractor().apply(snapshot);
+        if (value == null) {
+            return null;
+        }
+        return TelemetryTimeseriesPointDetails.builder()
+                .timestamp(snapshot.getCollectedAt())
+                .value(value)
+                .unit(spec.unit())
+                .build();
     }
 }

@@ -1,6 +1,5 @@
 package com.gr2.noc.telemetry.dto.get;
 
-import com.gr2.noc.telemetry.model.TelemetryTimeseriesPoint;
 import lombok.Builder;
 
 import java.util.Collections;
@@ -13,21 +12,20 @@ public record TelemetryMetricSeries(
     String unit,
     List<TelemetryTimeseriesPointDetails> points
 ) {
-    public static TelemetryMetricSeries from(
+    public static TelemetryMetricSeries of(
             String deviceId,
             String metricName,
-            List<TelemetryTimeseriesPoint> points
+            String unit,
+            List<TelemetryTimeseriesPointDetails> points
     ) {
-        String unit = (points != null && !points.isEmpty()) ? points.get(0).getUnit() : null;
-        List<TelemetryTimeseriesPointDetails> pointDtos = (points != null)
-                ? points.stream().map(TelemetryTimeseriesPointDetails::from).toList()
+        List<TelemetryTimeseriesPointDetails> safePoints = (points != null)
+                ? points
                 : Collections.emptyList();
-
         return TelemetryMetricSeries.builder()
                 .deviceId(deviceId)
                 .metricName(metricName)
-                .unit(unit)
-                .points(pointDtos)
+                .unit((!safePoints.isEmpty()) ? unit : null)
+                .points(safePoints)
                 .build();
     }
 }

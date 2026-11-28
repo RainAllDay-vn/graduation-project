@@ -18,12 +18,11 @@ import com.gr2.noc.source.enums.SourceType;
 import com.gr2.noc.source.enums.SyncStatus;
 import com.gr2.noc.source.model.ExternalSource;
 import com.gr2.noc.source.repository.ExternalSourceRepository;
-import com.gr2.noc.telemetry.model.TelemetryTimeseriesPoint;
-import com.gr2.noc.telemetry.repository.TelemetryTimeseriesRepository;
+import com.gr2.noc.telemetry.enums.OperStatus;
+import com.gr2.noc.telemetry.model.DeviceTelemetrySnapshot;
+import com.gr2.noc.telemetry.repository.DeviceTelemetryRepository;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -54,17 +53,16 @@ class MqConsumerRegistryIntegrationTest {
     private ExternalSourceRepository sourceRepository;
 
     @Autowired
-    private TelemetryTimeseriesRepository timeseriesRepository;
+    private DeviceTelemetryRepository telemetryRepository;
 
     @Autowired
     private RabbitTemplate rabbitTemplate;
 
     @Test
-    void shouldConsumeTelemetryPointsFromRealBroker() {
+    void shouldConsumeTelemetrySnapshotFromRealBroker() {
         String suffix = Long.toString(System.nanoTime());
         String topic = TOPIC_PREFIX + "." + suffix;
         String deviceId = "DEV-MQIT-" + suffix;
-        String metric = "CPU_" + suffix;
         String sourceId = "DS-MQIT-" + suffix;
         sourceRepository.save(ExternalSource.builder()
                 .id(sourceId)
@@ -77,27 +75,23 @@ class MqConsumerRegistryIntegrationTest {
 
         rabbitTemplate.convertAndSend(MqConsumerRegistry.EXCHANGE_NAME, topic, """
                 {
-                  "type": "telemetry.points",
+                  "type": "telemetry.snapshot",
                   "payload": {
                     "deviceId": "%s",
-                    "metricName": "%s",
-                    "unit": "%%",
-                    "points": [
-                      {"timestamp": "2026-11-17T10:00:00Z", "value": 40.0},
-                      {"timestamp": "2026-11-17T10:01:00Z", "value": 55.5}
-                    ]
+                    "operStatus": "DEGRADED",
+                    "cpuPercent": 55.5,
+                    "temperatureCelsius": 61.0
                   }
                 }
-                """.formatted(deviceId, metric));
+                """.formatted(deviceId));
 
-        List<TelemetryTimeseriesPoint> points = Awaitility.await()
+        DeviceTelemetrySnapshot snapshot = Awaitility.await()
                 .atMost(Duration.ofSeconds(15))
-                .until(() -> timeseriesRepository
-                        .findByDeviceIdAndMetricNameAndTimestampBetweenOrderByTimestampAsc(
-                                deviceId, metric, Instant.parse("2026-11-16T00:00:00Z"), Instant.parse("2026-11-18T00:00:00Z")),
-                        stored -> stored.size() >= 2);
-        assertEquals(40.0, points.get(0).getValue());
-        assertEquals(55.5, points.get(1).getValue());
+                .until(() -> telemetryRepository.findTopByDeviceIdOrderByCollectedAtDesc(deviceId).orElse(null),
+                        stored -> stored != null);
+        assertEquals(OperStatus.DEGRADED, snapshot.getOperStatus());
+        assertEquals(55.5, snapshot.getCpuPercent());
+        assertEquals(61.0, snapshot.getTemperatureCelsius());
 
         ExternalSource source = sourceRepository.findById(sourceId).orElseThrow();
         assertEquals(SyncStatus.SUCCESS, source.getLastSyncStatus());

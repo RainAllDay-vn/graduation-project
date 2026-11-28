@@ -13,7 +13,6 @@ import com.gr2.noc.incident.service.IncidentService;
 import com.gr2.noc.service.enums.ServiceStatus;
 import com.gr2.noc.service.service.NetworkServiceService;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
-import com.gr2.noc.telemetry.dto.create.RecordTelemetryPointRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.service.TelemetryService;
 import com.gr2.noc.topology.enums.DeviceLayer;
@@ -98,7 +97,7 @@ class SourceIngestionServiceTest {
     }
 
     @Test
-    void shouldIngestTimeseriesPointsAndSkipInvalidOnes() {
+    void shouldRejectUnsupportedTelemetryPointsMessage() {
         String raw = """
                 {
                   "type": "telemetry.points",
@@ -107,27 +106,16 @@ class SourceIngestionServiceTest {
                     "metricName": "CPU",
                     "unit": "%",
                     "points": [
-                      {"timestamp": "2026-11-17T10:00:00Z", "value": 42.0},
-                      {"timestamp": "2026-11-17T10:01:00Z"},
-                      {"timestamp": 1763373600000, "value": 44.5}
+                      {"timestamp": "2026-11-17T10:00:00Z", "value": 42.0}
                     ]
                   }
                 }
                 """;
-        when(telemetryService.recordTimeseriesPoints(anyString(), any())).thenAnswer(invocation ->
-                ((List<?>) invocation.getArgument(1)).size());
 
         IngestResult result = ingestionService.ingest(raw);
 
-        assertTrue(result.success());
-        assertEquals(2, result.recordsIngested());
-        assertEquals(1, result.recordsFailed());
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<RecordTelemetryPointRequest>> captor = ArgumentCaptor.forClass(List.class);
-        verify(telemetryService).recordTimeseriesPoints(eq("DEV-MQ-1"), captor.capture());
-        assertEquals("CPU", captor.getValue().get(0).metricName());
-        assertEquals("%", captor.getValue().get(0).unit());
-        assertEquals(44.5, captor.getValue().get(1).value());
+        assertFalse(result.success());
+        verify(telemetryService, never()).recordSnapshot(anyString(), any());
     }
 
     @Test

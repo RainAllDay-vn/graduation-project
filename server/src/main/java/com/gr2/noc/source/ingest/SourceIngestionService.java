@@ -14,7 +14,6 @@ import com.gr2.noc.incident.repository.IncidentRepository;
 import com.gr2.noc.incident.service.IncidentService;
 import com.gr2.noc.service.service.NetworkServiceService;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
-import com.gr2.noc.telemetry.dto.create.RecordTelemetryPointRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.service.TelemetryService;
 import com.gr2.noc.topology.service.TopologyService;
@@ -86,7 +85,6 @@ public class SourceIngestionService {
             IngestMessage message = IngestMessage.parse(root);
             return switch (message.type()) {
                 case TELEMETRY_SNAPSHOT -> handleTelemetrySnapshot(message.payload());
-                case TELEMETRY_POINTS -> handleTelemetryPoints(message.payload());
                 case ALARM -> handleAlarm(message.payload());
                 case NODE_DISCOVERED -> {
                     topologyService.upsertDevice(TopologyIngestPayloads.parseNodeDiscovered(message.payload()));
@@ -158,7 +156,7 @@ public class SourceIngestionService {
                 case NODE_STATUS -> 1;
                 case LINK_DISCOVERED, SERVICE_DISCOVERED -> 2;
                 case LINK_STATUS, SERVICE_STATUS, SERVICE_DEPENDENCY -> 3;
-                case TELEMETRY_SNAPSHOT, TELEMETRY_POINTS, ALARM -> 4;
+                case TELEMETRY_SNAPSHOT, ALARM -> 4;
                 case LINK_REMOVED -> 5;
                 case NODE_REMOVED -> 6;
             };
@@ -187,37 +185,6 @@ public class SourceIngestionService {
                 .build();
         telemetryService.recordSnapshot(deviceId, request);
         return IngestResult.success(1);
-    }
-
-    private IngestResult handleTelemetryPoints(JsonNode payload) {
-        String deviceId = requiredText(payload, "deviceId");
-        String defaultMetricName = payload.path("metricName").asText(null);
-        String defaultUnit = payload.path("unit").asText(null);
-        JsonNode points = payload.get("points");
-        if (points == null || !points.isArray() || points.isEmpty()) {
-            return IngestResult.failed("payload.points phải là mảng không rỗng");
-        }
-        List<RecordTelemetryPointRequest> requests = new ArrayList<>();
-        int skipped = 0;
-        for (JsonNode point : points) {
-            Double value = readDouble(point.get("value"));
-            String metricName = point.path("metricName").asText(defaultMetricName);
-            if (value == null || metricName == null || metricName.isBlank()) {
-                skipped++;
-                continue;
-            }
-            requests.add(RecordTelemetryPointRequest.builder()
-                    .metricName(metricName)
-                    .value(value)
-                    .unit(point.path("unit").asText(defaultUnit))
-                    .timestamp(IngestMessage.readInstant(point.get("timestamp")))
-                    .build());
-        }
-        if (requests.isEmpty()) {
-            return IngestResult.failed("Không có điểm đo hợp lệ trong payload.points");
-        }
-        int ingested = telemetryService.recordTimeseriesPoints(deviceId, requests);
-        return IngestResult.success(ingested, skipped);
     }
 
     private IngestResult handleAlarm(JsonNode payload) {

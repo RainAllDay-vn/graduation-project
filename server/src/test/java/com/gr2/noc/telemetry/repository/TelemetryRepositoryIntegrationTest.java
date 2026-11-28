@@ -2,7 +2,6 @@ package com.gr2.noc.telemetry.repository;
 
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.model.DeviceTelemetrySnapshot;
-import com.gr2.noc.telemetry.model.TelemetryTimeseriesPoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,9 +20,6 @@ class TelemetryRepositoryIntegrationTest {
 
     @Autowired
     private DeviceTelemetryRepository telemetryRepository;
-
-    @Autowired
-    private TelemetryTimeseriesRepository timeseriesRepository;
 
     @Test
     @DisplayName("Should persist and retrieve latest device telemetry snapshot")
@@ -60,48 +56,43 @@ class TelemetryRepositoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should persist and query timeseries points and distinct metrics")
-    void shouldPersistAndQueryTimeseriesAndDistinctMetrics() {
+    @DisplayName("Should query snapshots in time window ordered chronologically")
+    void shouldQuerySnapshotsInTimeWindow() {
         Instant now = Instant.now();
 
-        TelemetryTimeseriesPoint pt1 = TelemetryTimeseriesPoint.builder()
+        DeviceTelemetrySnapshot s1 = DeviceTelemetrySnapshot.builder()
                 .deviceId("SW-REPO-02")
-                .metricName("CPU")
-                .value(50.0)
-                .unit("%")
-                .timestamp(now.minus(20, ChronoUnit.MINUTES))
+                .collectedAt(now.minus(20, ChronoUnit.MINUTES))
+                .operStatus(OperStatus.UP)
+                .cpuPercent(50.0)
+                .temperatureCelsius(44.0)
                 .build();
 
-        TelemetryTimeseriesPoint pt2 = TelemetryTimeseriesPoint.builder()
+        DeviceTelemetrySnapshot s2 = DeviceTelemetrySnapshot.builder()
                 .deviceId("SW-REPO-02")
-                .metricName("CPU")
-                .value(60.0)
-                .unit("%")
-                .timestamp(now.minus(5, ChronoUnit.MINUTES))
+                .collectedAt(now.minus(5, ChronoUnit.MINUTES))
+                .operStatus(OperStatus.UP)
+                .cpuPercent(60.0)
+                .temperatureCelsius(48.0)
                 .build();
 
-        TelemetryTimeseriesPoint pt3 = TelemetryTimeseriesPoint.builder()
+        DeviceTelemetrySnapshot outOfRange = DeviceTelemetrySnapshot.builder()
                 .deviceId("SW-REPO-02")
-                .metricName("TEMPERATURE")
-                .value(48.0)
-                .unit("°C")
-                .timestamp(now.minus(5, ChronoUnit.MINUTES))
+                .collectedAt(now.minus(2, ChronoUnit.HOURS))
+                .operStatus(OperStatus.UP)
+                .cpuPercent(20.0)
                 .build();
 
-        timeseriesRepository.saveAll(List.of(pt1, pt2, pt3));
+        telemetryRepository.saveAll(List.of(s2, s1, outOfRange));
 
-        List<TelemetryTimeseriesPoint> cpuPoints = timeseriesRepository
-                .findByDeviceIdAndMetricNameAndTimestampBetweenOrderByTimestampAsc(
+        List<DeviceTelemetrySnapshot> window = telemetryRepository
+                .findByDeviceIdAndCollectedAtBetweenOrderByCollectedAtAsc(
                         "SW-REPO-02",
-                        "CPU",
                         now.minus(30, ChronoUnit.MINUTES),
                         now
                 );
-        assertThat(cpuPoints).hasSize(2);
-        assertThat(cpuPoints.get(0).getValue()).isEqualTo(50.0);
-        assertThat(cpuPoints.get(1).getValue()).isEqualTo(60.0);
-
-        List<String> distinctMetrics = timeseriesRepository.findDistinctMetricNamesByDeviceId("SW-REPO-02");
-        assertThat(distinctMetrics).containsExactly("CPU", "TEMPERATURE");
+        assertThat(window).hasSize(2);
+        assertThat(window.get(0).getCpuPercent()).isEqualTo(50.0);
+        assertThat(window.get(1).getCpuPercent()).isEqualTo(60.0);
     }
 }
