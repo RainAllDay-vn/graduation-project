@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react'
+import type { InvestigationResult } from '@/api/ai'
+import type { IncidentStatus } from '@/api/incidents'
 import type {
   HypothesisDetails,
   HypothesisSummary,
@@ -7,11 +9,14 @@ import type {
 import { cn } from '@/lib/utils'
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
+  Loader2,
   RotateCcw,
   Sparkles,
   Terminal,
@@ -20,6 +25,7 @@ import {
 
 export interface HypothesisTabProps {
   incidentId?: string | null
+  incidentStatus?: IncidentStatus | null
   hypotheses: HypothesisSummary[]
   expandedHypothesisId?: number | null
   expandedDetails?: HypothesisDetails | null
@@ -27,6 +33,10 @@ export interface HypothesisTabProps {
   isLoading?: boolean
   isLoadingDetails?: boolean
   isUpdatingStatus?: boolean
+  isRunningInvestigation?: boolean
+  investigationError?: string | null
+  lastInvestigationResult?: InvestigationResult | null
+  onRunInvestigation?: () => Promise<void> | void
   onToggleExpand: (hypothesis: HypothesisSummary) => void
   onUpdateStatus: (
     hypothesisId: number,
@@ -34,6 +44,26 @@ export interface HypothesisTabProps {
   ) => Promise<void> | void
   locale?: 'vi' | 'en'
   className?: string
+}
+
+function formatInvestigationDuration(duration?: string | null): string | null {
+  if (!duration) return null
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(duration.trim())
+  if (!match) return duration
+  const hours = Number(match[1] || 0)
+  const minutes = Number(match[2] || 0)
+  const seconds = Number(match[3] || 0)
+  const totalSeconds = hours * 3600 + minutes * 60 + seconds
+  if (!Number.isFinite(totalSeconds)) return duration
+  if (totalSeconds < 1) {
+    return `${Math.max(1, Math.round(totalSeconds * 1000))} ms`
+  }
+  if (totalSeconds < 60) {
+    return `${totalSeconds.toFixed(1)}s`
+  }
+  const mins = Math.floor(totalSeconds / 60)
+  const remSecs = Math.round(totalSeconds % 60)
+  return `${mins}m ${remSecs}s`
 }
 
 function getScoreBadgeClass(score: number): string {
@@ -48,6 +78,7 @@ function getScoreBadgeClass(score: number): string {
 
 export const HypothesisTab: React.FC<HypothesisTabProps> = ({
   incidentId,
+  incidentStatus = null,
   hypotheses,
   expandedHypothesisId = null,
   expandedDetails = null,
@@ -55,12 +86,23 @@ export const HypothesisTab: React.FC<HypothesisTabProps> = ({
   isLoading = false,
   isLoadingDetails = false,
   isUpdatingStatus = false,
+  isRunningInvestigation = false,
+  investigationError = null,
+  lastInvestigationResult = null,
+  onRunInvestigation,
   onToggleExpand,
   onUpdateStatus,
   locale = 'vi',
   className,
 }) => {
   const isEn = locale === 'en'
+  const isResolved = incidentStatus === 'RESOLVED'
+  const formattedDuration = formatInvestigationDuration(lastInvestigationResult?.duration)
+  const activeRunResult =
+    lastInvestigationResult &&
+    (!incidentId || lastInvestigationResult.incidentId === incidentId)
+      ? lastInvestigationResult
+      : null
   const [rejectingId, setRejectingId] = useState<number | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null)
@@ -388,7 +430,7 @@ export const HypothesisTab: React.FC<HypothesisTabProps> = ({
       data-testid="hypothesis-tab"
     >
       {/* Header */}
-      <div className="flex items-center justify-between mb-2.5 px-0.5 shrink-0">
+      <div className="flex items-center justify-between mb-2 px-0.5 shrink-0">
         <span className="font-mono text-[9px] font-extrabold tracking-widest text-slate-400 dark:text-[#64748b] uppercase inline-flex items-center gap-1">
           <Sparkles className="w-2.5 h-2.5 text-sky-500" />
           {isEn ? 'AI HYPOTHESES' : 'GIẢ THUYẾT AI'}
@@ -397,6 +439,101 @@ export const HypothesisTab: React.FC<HypothesisTabProps> = ({
           {hypotheses.length} {isEn ? 'CANDIDATES' : 'GIẢ THUYẾT'}
         </span>
       </div>
+
+      {/* Run AI Investigation Trigger */}
+      {onRunInvestigation && (
+        <div className="mb-2.5 space-y-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="run-ai-investigation-btn"
+            disabled={isRunningInvestigation || isResolved}
+            onClick={() => onRunInvestigation()}
+            title={
+              isResolved
+                ? isEn
+                  ? 'Resolved incidents cannot run new AI investigations'
+                  : 'Sự cố đã đóng — không thể chạy chẩn đoán mới'
+                : undefined
+            }
+            className={cn(
+              'w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md font-mono text-[10.5px] font-bold tracking-wide transition-colors cursor-pointer',
+              'bg-sky-600 hover:bg-sky-700 text-white shadow-xs',
+              'disabled:opacity-50 disabled:cursor-not-allowed'
+            )}
+          >
+            {isRunningInvestigation ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{isEn ? 'Diagnosing…' : 'Đang chẩn đoán…'}</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Run AI Diagnosis' : 'AI Chẩn Đoán'}</span>
+              </>
+            )}
+          </button>
+
+          {isResolved && (
+            <p className="text-[9.5px] text-slate-400 dark:text-slate-500 text-center font-mono">
+              {isEn ? 'Incident resolved — diagnosis locked' : 'Sự cố đã đóng — không thể chẩn đoán thêm'}
+            </p>
+          )}
+
+          {investigationError && (
+            <div
+              data-testid="ai-investigation-error"
+              role="alert"
+              className="p-2 rounded border border-rose-500/35 bg-rose-500/10 text-[10px] text-rose-700 dark:text-rose-300 leading-snug"
+            >
+              {investigationError}
+            </div>
+          )}
+
+          {activeRunResult && (
+            <div
+              data-testid="ai-investigation-summary"
+              className="p-2 rounded-md border border-sky-500/30 bg-sky-500/5 dark:bg-sky-500/10 space-y-1.5 text-[10px]"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 font-mono text-[8.5px] font-extrabold uppercase">
+                  {activeRunResult.engineType || 'ai'}
+                </span>
+                {formattedDuration && (
+                  <span className="inline-flex items-center gap-1 font-mono text-[9px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    <Clock className="w-2.5 h-2.5" />
+                    {formattedDuration}
+                  </span>
+                )}
+              </div>
+
+              {activeRunResult.consultedRunbooks.length > 0 ? (
+                <div className="space-y-1">
+                  <div className="font-mono text-[8.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <BookOpen className="w-2.5 h-2.5 text-sky-500" />
+                    {isEn ? 'CONSULTED SOPS' : 'SOP ĐÃ ĐỐI CHIẾU'}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {activeRunResult.consultedRunbooks.map((title) => (
+                      <span
+                        key={title}
+                        className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-[9.5px] text-slate-700 dark:text-slate-200 truncate max-w-full"
+                        title={title}
+                      >
+                        {title}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[9.5px] text-slate-500 dark:text-slate-400">
+                  {isEn ? 'No matching SOP runbooks consulted.' : 'Không có tài liệu SOP khớp bối cảnh.'}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Scrollable List */}
       <div className="flex-1 overflow-y-auto no-scrollbar space-y-2.5 pr-0.5">

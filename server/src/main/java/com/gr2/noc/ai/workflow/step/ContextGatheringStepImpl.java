@@ -15,6 +15,7 @@ import com.gr2.noc.topology.service.TopologyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
@@ -41,6 +42,7 @@ public class ContextGatheringStepImpl implements ContextGatheringStep {
     private final TopologyService topologyService;
 
     @Override
+    @Transactional(readOnly = true)
     public InvestigationContext gather(String incidentId) {
         IncidentDetails incident = incidentService.getIncidentById(incidentId);
         return InvestigationContext.builder()

@@ -18,6 +18,7 @@ import {
   type HypothesisSummary,
   type UpdateHypothesisStatusPayload,
 } from '@/api/hypotheses'
+import { runInvestigation, type InvestigationResult } from '@/api/ai'
 import { useTheme } from '@/context'
 import {
   FaultDocDrawer,
@@ -207,6 +208,70 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     },
   })
 
+  const [investigationResultByIncident, setInvestigationResultByIncident] = useState<
+    Record<string, InvestigationResult>
+  >({})
+  const [investigationErrorByIncident, setInvestigationErrorByIncident] = useState<
+    Record<string, string | null>
+  >({})
+
+  const runInvestigationMutation = useMutation({
+    mutationFn: (targetIncidentId: string) => runInvestigation(targetIncidentId),
+    onMutate: (targetIncidentId) => {
+      setInvestigationErrorByIncident((prev) => ({
+        ...prev,
+        [targetIncidentId]: null,
+      }))
+    },
+    onSuccess: (result, targetIncidentId) => {
+      setInvestigationResultByIncident((prev) => ({
+        ...prev,
+        [targetIncidentId]: result,
+      }))
+
+      result.hypotheses.forEach((details) => {
+        queryClient.setQueryData(
+          ['hypothesis', 'detail', targetIncidentId, details.id],
+          details
+        )
+      })
+
+      queryClient.setQueryData<HypothesisSummary[]>(
+        ['hypotheses', targetIncidentId],
+        (prev) => {
+          const existing = prev ?? []
+          const byId = new Map<number, HypothesisSummary>()
+          existing.forEach((item) => byId.set(item.id, item))
+          result.hypotheses.forEach((item) => byId.set(item.id, item))
+          return Array.from(byId.values()).sort((a, b) => a.rank - b.rank)
+        }
+      )
+      queryClient.invalidateQueries({ queryKey: ['hypotheses', targetIncidentId] })
+
+      if (result.hypotheses.length > 0) {
+        lastPannedHypothesisRef.current = null
+        setExpandedHypothesisId(result.hypotheses[0].id)
+      }
+    },
+    onError: (err, targetIncidentId) => {
+      const apiErr = err as { response?: { status?: number; data?: { message?: string } }; message?: string }
+      const message =
+        apiErr?.response?.data?.message ||
+        (apiErr?.response?.status === 409
+          ? locale === 'en'
+            ? 'Incident is already resolved.'
+            : 'Sự cố đã được giải quyết, không thể chẩn đoán thêm.'
+          : apiErr?.message) ||
+        (locale === 'en'
+          ? 'Failed to run AI investigation.'
+          : 'Không thể chạy chẩn đoán AI. Vui lòng thử lại.')
+      setInvestigationErrorByIncident((prev) => ({
+        ...prev,
+        [targetIncidentId]: message,
+      }))
+    },
+  })
+
   const updateIncidentStatusMutation = useMutation({
     mutationFn: ({
       status,
@@ -392,6 +457,11 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     await updateHypothesisMutation.mutateAsync({ hypothesisId, payload })
   }
 
+  const handleRunInvestigation = async () => {
+    if (!incidentId) return
+    await runInvestigationMutation.mutateAsync(incidentId)
+  }
+
   // Single click: Only updates selection and inspector context (Stylebook §3.5: "không đụng beacon")
   const handleSelectNode = (node: DeviceSummary) => {
     setSelectedNodeId((prev) => (prev === node.id ? null : node.id))
@@ -533,6 +603,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
         {/* Left Sidebar: Navigation & Directory */}
         <TopologyLeftSidebar
           incidentId={incidentId}
+          incidentStatus={incidentData?.status ?? null}
           alarms={incidentAlarms}
           isLoadingAlarms={Boolean(incidentId && !mockData && !mockIncident && incidentQuery.isLoading)}
           selectedAlarmId={selectedAlarmId}
@@ -545,6 +616,18 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
           isLoadingHypotheses={Boolean(incidentId && !mockData && !mockHypotheses && hypothesesQuery.isLoading)}
           isLoadingHypothesisDetails={Boolean(expandedHypothesisId != null && hypothesisDetailQuery.isLoading)}
           isUpdatingHypothesisStatus={updateHypothesisMutation.isPending}
+          isRunningInvestigation={
+            runInvestigationMutation.isPending && runInvestigationMutation.variables === incidentId
+          }
+          investigationError={
+            incidentId ? investigationErrorByIncident[incidentId] ?? null : null
+          }
+          lastInvestigationResult={
+            incidentId ? investigationResultByIncident[incidentId] ?? null : null
+          }
+          onRunInvestigation={
+            incidentId && !mockData && !mockHypotheses ? handleRunInvestigation : undefined
+          }
           onToggleHypothesis={handleToggleHypothesis}
           onUpdateHypothesisStatus={handleUpdateHypothesisStatus}
           nodes={nodes}

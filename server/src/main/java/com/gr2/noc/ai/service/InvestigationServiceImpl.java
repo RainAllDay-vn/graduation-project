@@ -11,6 +11,7 @@ import com.gr2.noc.incident.service.IncidentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -36,6 +37,7 @@ public class InvestigationServiceImpl implements InvestigationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public InvestigationResult getLatestInvestigation(String incidentId) {
         incidentService.getIncidentById(incidentId);
         List<Hypothesis> hypotheses = hypothesisRepository.findByIncidentIdOrderByRankAsc(incidentId);

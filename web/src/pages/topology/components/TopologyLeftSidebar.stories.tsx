@@ -269,11 +269,65 @@ export const DisplayTabCustomToggled: Story = {
 export const HypothesisTabDark: Story = {
   args: {
     incidentId: 'INC-2026-0915',
+    incidentStatus: 'OPEN',
     initialTab: 'hypothesis',
     hypotheses: sampleHypotheses,
     expandedHypothesisId: 1,
     expandedHypothesisDetails: sampleHypothesisDetails[1],
     hypothesisDetailsById: sampleHypothesisDetails,
+    lastInvestigationResult: {
+      incidentId: 'INC-2026-0915',
+      hypotheses: [sampleHypothesisDetails[1]],
+      consultedRunbooks: [
+        'Quy trình xử lý sự cố cáp quang và mất tín hiệu RX',
+        'Quy trình chẩn đoán BGP Flapping',
+      ],
+      duration: 'PT0.42S',
+      engineType: 'rag',
+    },
+    onRunInvestigation: () => {},
+    nodes: sampleNodes,
+    locale: 'vi',
+  },
+  render: (args) => (
+    <div className="dark bg-[#070a10] p-6 rounded-xl border border-slate-800 flex items-center justify-center">
+      <div className="h-[620px] rounded-lg overflow-hidden border border-slate-800 shadow-xl flex">
+        <TopologyLeftSidebar {...args} />
+      </div>
+    </div>
+  ),
+}
+
+/** Story 11: AI Hypothesis Tab Empty + Running State */
+export const HypothesisTabRunning: Story = {
+  args: {
+    incidentId: 'INC-2026-0915',
+    incidentStatus: 'INVESTIGATING',
+    initialTab: 'hypothesis',
+    hypotheses: [],
+    isRunningInvestigation: true,
+    onRunInvestigation: () => {},
+    nodes: sampleNodes,
+    locale: 'vi',
+  },
+  render: (args) => (
+    <div className="dark bg-[#070a10] p-6 rounded-xl border border-slate-800 flex items-center justify-center">
+      <div className="h-[620px] rounded-lg overflow-hidden border border-slate-800 shadow-xl flex">
+        <TopologyLeftSidebar {...args} />
+      </div>
+    </div>
+  ),
+}
+
+/** Story 12: AI Hypothesis Tab Resolved & Error State */
+export const HypothesisTabResolvedAndError: Story = {
+  args: {
+    incidentId: 'INC-2026-0915',
+    incidentStatus: 'RESOLVED',
+    initialTab: 'hypothesis',
+    hypotheses: sampleHypotheses,
+    investigationError: 'Sự cố đã được giải quyết, không thể chẩn đoán thêm.',
+    onRunInvestigation: () => {},
     nodes: sampleNodes,
     locale: 'vi',
   },

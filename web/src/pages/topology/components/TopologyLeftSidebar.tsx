@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import type { AlarmSummary } from '@/api/incidents'
+import type { InvestigationResult } from '@/api/ai'
+import type { AlarmSummary, IncidentStatus } from '@/api/incidents'
 import type {
   HypothesisDetails,
   HypothesisSummary,
@@ -20,6 +21,8 @@ import type { KHopDistance, KHopFilterMode } from './canvas/egoNetwork'
 export interface TopologyLeftSidebarProps {
   /** Optional ID of active incident (unlocks Timeline & Hypothesis tabs) */
   incidentId?: string | null
+  /** Active incident lifecycle status (disables new AI investigation when RESOLVED) */
+  incidentStatus?: IncidentStatus | null
   /** Alarms linked to active incident for Timeline tab (§4.2) */
   alarms?: AlarmSummary[]
   /** Loading flag for incident alarms */
@@ -44,6 +47,14 @@ export interface TopologyLeftSidebarProps {
   isLoadingHypothesisDetails?: boolean
   /** Pending mutation flag for hypothesis status update */
   isUpdatingHypothesisStatus?: boolean
+  /** Pending mutation flag while AI investigation workflow is running */
+  isRunningInvestigation?: boolean
+  /** Error message if the latest AI investigation run failed */
+  investigationError?: string | null
+  /** Metadata from the latest completed AI investigation run */
+  lastInvestigationResult?: InvestigationResult | null
+  /** Callback fired when user clicks "AI Chẩn Đoán" */
+  onRunInvestigation?: () => Promise<void> | void
   /** Callback fired when user toggles/expands a hypothesis card */
   onToggleHypothesis?: (hypothesis: HypothesisSummary) => void
   /** Callback fired when user confirms/rejects/reopens a hypothesis */
@@ -89,6 +100,7 @@ export interface TopologyLeftSidebarProps {
  */
 export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
   incidentId,
+  incidentStatus = null,
   alarms = [],
   isLoadingAlarms = false,
   selectedAlarmId,
@@ -101,6 +113,10 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
   isLoadingHypotheses = false,
   isLoadingHypothesisDetails = false,
   isUpdatingHypothesisStatus = false,
+  isRunningInvestigation = false,
+  investigationError = null,
+  lastInvestigationResult = null,
+  onRunInvestigation,
   onToggleHypothesis = () => {},
   onUpdateHypothesisStatus = () => {},
   nodes = [],
@@ -216,6 +232,7 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
       ) : (
         <HypothesisTab
           incidentId={incidentId}
+          incidentStatus={incidentStatus}
           hypotheses={hypotheses}
           expandedHypothesisId={expandedHypothesisId}
           expandedDetails={expandedHypothesisDetails}
@@ -223,6 +240,10 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
           isLoading={isLoadingHypotheses}
           isLoadingDetails={isLoadingHypothesisDetails}
           isUpdatingStatus={isUpdatingHypothesisStatus}
+          isRunningInvestigation={isRunningInvestigation}
+          investigationError={investigationError}
+          lastInvestigationResult={lastInvestigationResult}
+          onRunInvestigation={onRunInvestigation}
           onToggleExpand={onToggleHypothesis}
           onUpdateStatus={onUpdateHypothesisStatus}
           locale={locale}
