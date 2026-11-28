@@ -58,7 +58,8 @@ export const TopologyNode: React.FC<TopologyNodeProps> = ({
   const isCritical = node.status === 'CRITICAL' || node.status === 'OFFLINE'
 
   const hasAccessLeaf =
-    node.layer === 'EXCHANGE' || (node.accessDeviceCount && node.accessDeviceCount > 0)
+    (node.layer === 'EXCHANGE' || node.layer === 'ACCESS') &&
+    (node.accessDeviceCount ?? 0) > 0
   const hasAccessError = (node.accessErrorCount ?? 0) > 0
 
   const width = explicitWidth ?? getNodeCardWidth(node.id)

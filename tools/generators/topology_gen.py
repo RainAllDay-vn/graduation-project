@@ -462,16 +462,10 @@ def generate_topology(
             op = "DOWN" if acc.status == "OFFLINE" else ("DEGRADED" if acc.status in ("DEGRADED", "CRITICAL") and idx == 0 else "UP")
             mk_link(f"LINK-{exch.id}-{acc.id}", exch, acc, capacity_gbps=10, oper_status=op, rx_power_dbm=round(rng.uniform(-17.5, -11.5), 1), tx_power_dbm=round(rng.uniform(-0.5, 1.0), 1), utilization_percent=round(rng.uniform(5.0, 58.0), 1), is_backup=(idx == 1))
 
-    # Propagate accessDeviceCount / accessErrorCount onto EXCHANGE and AGGREGATION
+    # Propagate actual EXCHANGE -> ACCESS counts onto EXCHANGE nodes only (no fabricated AGGREGATION counts)
     for exch in by_layer["EXCHANGE"]:
-        exch.access_device_count = exch_access_totals.get(exch.id, rng.randint(12, 30))
-        exch.access_error_count = exch_access_errors.get(exch.id, 1 if exch.status != "ACTIVE" else 0)
-    device_map["SW-HN-02"].access_device_count = 14
-    device_map["SW-HN-02"].access_error_count = 1
-    for agg in by_layer["AGGREGATION"]:
-        if agg.id != "SW-HN-02":
-            agg.access_device_count = rng.randint(12, 32)
-            agg.access_error_count = 1 if agg.status != "ACTIVE" else 0
+        exch.access_device_count = exch_access_totals.get(exch.id, 0)
+        exch.access_error_count = exch_access_errors.get(exch.id, 0)
 
     outgoing_links: dict[str, list[LinkSpec]] = {d.id: [] for d in devices}
     incoming_links: dict[str, list[LinkSpec]] = {d.id: [] for d in devices}

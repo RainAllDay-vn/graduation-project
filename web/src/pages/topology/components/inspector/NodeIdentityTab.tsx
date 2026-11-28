@@ -225,7 +225,9 @@ export const NodeIdentityTab: React.FC<NodeIdentityTabProps> = ({
   }
 
   const cliCommands = buildQuickCliCommands(node, isEn)
-  const hasAccessCluster = (node.accessDeviceCount ?? 0) > 0 || node.layer === 'EXCHANGE'
+  const hasAccessCluster =
+    (node.layer === 'EXCHANGE' || node.layer === 'ACCESS') &&
+    (node.accessDeviceCount ?? 0) > 0
 
   return (
     <div
