@@ -307,6 +307,44 @@ class TopologyControllerIntegrationTest {
             mockMvc.perform(get("/api/topology/subgraph").param("focusNodeId", "NON-EXISTENT"))
                     .andExpect(status().isNotFound());
         }
+
+        @Test
+        @DisplayName("Should cap subgraph at 100 closest nodes")
+        void shouldCapSubgraphAt100Nodes() throws Exception {
+            topologyService.createDevice(CreateDeviceRequest.builder()
+                    .id("SUB-CAP-ROOT")
+                    .name("Subgraph Cap Root")
+                    .layer(DeviceLayer.CORE)
+                    .build());
+
+            for (int i = 1; i <= 105; i++) {
+                String childId = "SUB-CAP-" + i;
+                topologyService.createDevice(CreateDeviceRequest.builder()
+                        .id(childId)
+                        .name("Subgraph Cap Child " + i)
+                        .layer(DeviceLayer.AGGREGATION)
+                        .build());
+                topologyService.createLink(CreateLinkRequest.builder()
+                        .linkId("LINK-SUB-CAP-" + i)
+                        .sourceDeviceId("SUB-CAP-ROOT")
+                        .targetDeviceId(childId)
+                        .sourcePort("et-0/0/1")
+                        .targetPort("et-0/0/1")
+                        .build());
+            }
+
+            mockMvc.perform(get("/api/topology/subgraph").param("focusNodeId", "SUB-CAP-ROOT"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes", hasSize(100)))
+                    .andExpect(jsonPath("$.nodes[*].id", hasItem("SUB-CAP-ROOT")));
+
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "SUB-CAP-ROOT")
+                            .param("maxNodes", "500"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes", hasSize(100)))
+                    .andExpect(jsonPath("$.nodes[*].id", hasItem("SUB-CAP-ROOT")));
+        }
     }
 
     @Nested

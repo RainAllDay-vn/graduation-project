@@ -35,7 +35,9 @@ public class TopologyServiceImpl implements TopologyService {
                                      DeviceLayer layer, String region) {
         Set<String> startIds = resolveStartIds(focusNodeIds, focusLayer);
         int effectiveK = (kHop == null || kHop <= 0) ? Integer.MAX_VALUE : kHop;
-        int effectiveMaxNodes = (maxNodes == null || maxNodes < 1) ? DEFAULT_MAX_NODES : maxNodes;
+        int effectiveMaxNodes = (maxNodes == null || maxNodes < 1)
+                ? DEFAULT_MAX_NODES
+                : Math.min(maxNodes, DEFAULT_MAX_NODES);
 
         GraphIndex index = buildGraphIndex(getAllDevices());
 
@@ -93,7 +95,7 @@ public class TopologyServiceImpl implements TopologyService {
         return links;
     }
 
-    private static final int DEFAULT_MAX_NODES = 150;
+    private static final int DEFAULT_MAX_NODES = 100;
 
     private Set<String> resolveStartIds(List<String> focusNodeIds, DeviceLayer focusLayer) {
         boolean hasFocusIds = focusNodeIds != null && focusNodeIds.stream().anyMatch(id -> id != null && !id.isBlank());
@@ -263,7 +265,7 @@ public class TopologyServiceImpl implements TopologyService {
         int effectiveK = (kHop == null || kHop <= 0) ? Integer.MAX_VALUE : kHop;
         GraphIndex index = buildGraphIndex(getAllDevices());
 
-        Set<String> visited = boundedBfs(Set.of(focusDevice.getId()), effectiveK, Integer.MAX_VALUE, index, null, null);
+        Set<String> visited = boundedBfs(Set.of(focusDevice.getId()), effectiveK, DEFAULT_MAX_NODES, index, null, null);
 
         return collectGraph(visited, index.deviceMap());
     }

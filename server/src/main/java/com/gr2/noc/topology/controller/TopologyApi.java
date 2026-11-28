@@ -26,7 +26,7 @@ public interface TopologyApi {
      * Starting points are mandatory: focusNodeIds (repeatable or comma-separated),
      * or focusLayer (all devices of that layer act as starting points).
      * The graph is produced by a multi-source BFS of kHop radius around the start points,
-     * capped at maxNodes (closest nodes kept). layer and region act as traversal filters.
+     * capped at maxNodes (default and hard cap 100; closest nodes kept). layer and region act as traversal filters.
      * Returns 400 if no starting points are provided, 404 if a focus id or focus layer matches no device.
      */
     @GetMapping
@@ -40,7 +40,7 @@ public interface TopologyApi {
     );
 
     /**
-     * Retrieve a focused subgraph:
+     * Retrieve a focused subgraph (capped at 100 closest nodes):
      * - By focusNodeId and kHop radius (1-hop, 2-hop, 3-hop, or unlimited).
      * - Or by incidentId (automatically focuses on the incident's epicenter device).
      */
