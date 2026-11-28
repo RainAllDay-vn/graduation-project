@@ -28,6 +28,7 @@ import {
   TopologyRightSidebar,
 } from './components'
 import { type DisplaySettings, DEFAULT_DISPLAY_SETTINGS } from './components/sidebar'
+import type { NodeInspectorTab } from './components/inspector'
 import type { KHopDistance, KHopFilterMode } from './components/canvas/egoNetwork'
 
 export interface TopologyPageProps {
@@ -238,6 +239,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
   // Single click: Selected device or link that controls the Inspector (Chapter 5)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
+  const [rightInspectorTab, setRightInspectorTab] = useState<NodeInspectorTab>('identity')
   const [selectedAlarmId, setSelectedAlarmId] = useState<string | null>(null)
   const [selectedFaultCode, setSelectedFaultCode] = useState<string | null>(null)
   const canvasRef = useRef<TopologyCanvasHandle>(null)
@@ -405,11 +407,12 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     canvasRef.current?.panToNode(device.id)
   }
 
-  // Timeline alarm row click (§4.2): center & focus alarm.deviceId + open Node Inspector
+  // Timeline alarm row click (§4.2): center & focus alarm.deviceId + auto-open Alerts detail panel
   const handleSelectAlarmFromTimeline = (alarm: AlarmSummary) => {
     setSelectedAlarmId(alarm.id)
     setSelectedNodeId(alarm.deviceId)
     setSelectedLinkId(null)
+    setRightInspectorTab('alerts')
 
     if (
       incidentId &&
@@ -494,6 +497,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     setSelectedNodeId(null)
     setSelectedLinkId(null)
     setSelectedAlarmId(null)
+    setRightInspectorTab('identity')
   }
 
   return (
@@ -641,6 +645,10 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
           incidentId={incidentId}
           incidentStatus={incidentData?.status ?? null}
           incidentAlarms={incidentAlarms}
+          activeNodeTab={rightInspectorTab}
+          onNodeTabChange={setRightInspectorTab}
+          selectedAlarmId={selectedAlarmId}
+          onSelectAlarmId={setSelectedAlarmId}
           isLoadingAlarms={Boolean(incidentId && !mockData && !mockIncident && incidentQuery.isLoading)}
           isUpdatingIncidentStatus={updateIncidentStatusMutation.isPending}
           onUpdateIncidentStatus={

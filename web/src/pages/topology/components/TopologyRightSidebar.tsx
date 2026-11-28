@@ -38,6 +38,14 @@ export interface TopologyRightSidebarProps {
   onSelectFaultCode?: (faultCode: string, alarm: AlarmSummary) => void
   /** Optional initial node tab override (primarily for Storybook/tests) */
   initialNodeTab?: NodeInspectorTab
+  /** Optional controlled active node inspector tab */
+  activeNodeTab?: NodeInspectorTab
+  /** Callback fired when node inspector tab changes */
+  onNodeTabChange?: (tab: NodeInspectorTab) => void
+  /** Optional controlled selected alarm ID inside NodeAlertsTab */
+  selectedAlarmId?: string | null
+  /** Callback fired when selected alarm ID changes in NodeAlertsTab */
+  onSelectAlarmId?: (alarmId: string | null) => void
   /** Optional initial selected timeseries metric in Telemetry tab (Storybook/tests) */
   initialTelemetryMetric?: string | null
   /** Optional mock telemetry strictly for Storybook/tests */
@@ -75,6 +83,10 @@ export const TopologyRightSidebar: React.FC<TopologyRightSidebarProps> = ({
   onUpdateIncidentStatus,
   onSelectFaultCode,
   initialNodeTab = 'identity',
+  activeNodeTab,
+  onNodeTabChange,
+  selectedAlarmId,
+  onSelectAlarmId,
   initialTelemetryMetric = null,
   mockTelemetry,
   onSelectNode,
@@ -85,10 +97,16 @@ export const TopologyRightSidebar: React.FC<TopologyRightSidebarProps> = ({
   style,
 }) => {
   const isEn = locale === 'en'
-  const [activeNodeTab, setActiveNodeTab] = useState<NodeInspectorTab>(initialNodeTab)
+  const [internalNodeTab, setInternalNodeTab] = useState<NodeInspectorTab>(initialNodeTab)
+  const resolvedNodeTab = activeNodeTab ?? internalNodeTab
+
+  const handleNodeTabChange = (tab: NodeInspectorTab) => {
+    setInternalNodeTab(tab)
+    onNodeTabChange?.(tab)
+  }
 
   const effectiveNodeTab: NodeInspectorTab =
-    !incidentId && activeNodeTab === 'alerts' ? 'identity' : activeNodeTab
+    !incidentId && resolvedNodeTab === 'alerts' ? 'identity' : resolvedNodeTab
 
   return (
     <aside
@@ -141,7 +159,7 @@ export const TopologyRightSidebar: React.FC<TopologyRightSidebarProps> = ({
           <NodeInspectorHeader
             node={selectedNode}
             activeTab={effectiveNodeTab}
-            onTabChange={setActiveNodeTab}
+            onTabChange={handleNodeTabChange}
             onBack={onCloseInspect}
             incidentId={incidentId}
             locale={locale}
@@ -155,6 +173,8 @@ export const TopologyRightSidebar: React.FC<TopologyRightSidebarProps> = ({
               node={selectedNode}
               incidentId={incidentId}
               alarms={incidentAlarms}
+              selectedAlarmId={selectedAlarmId}
+              onSelectAlarmId={onSelectAlarmId}
               isLoading={isLoadingAlarms}
               onSelectFaultCode={onSelectFaultCode}
               locale={locale}

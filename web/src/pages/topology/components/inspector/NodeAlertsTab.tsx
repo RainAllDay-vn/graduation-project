@@ -8,6 +8,8 @@ export interface NodeAlertsTabProps {
   node: DeviceSummary
   incidentId?: string | null
   alarms?: AlarmSummary[]
+  selectedAlarmId?: string | null
+  onSelectAlarmId?: (alarmId: string | null) => void
   isLoading?: boolean
   onSelectFaultCode?: (faultCode: string, alarm: AlarmSummary) => void
   locale?: 'vi' | 'en'
@@ -69,13 +71,22 @@ export const NodeAlertsTab: React.FC<NodeAlertsTabProps> = ({
   node,
   incidentId,
   alarms = [],
+  selectedAlarmId,
+  onSelectAlarmId,
   isLoading = false,
   onSelectFaultCode,
   locale = 'vi',
   className,
 }) => {
   const isEn = locale === 'en'
-  const [selectedAlarmId, setSelectedAlarmId] = useState<string | null>(null)
+  const [internalSelectedAlarmId, setInternalSelectedAlarmId] = useState<string | null>(null)
+  const effectiveSelectedAlarmId =
+    selectedAlarmId !== undefined ? selectedAlarmId : internalSelectedAlarmId
+
+  const handleSelectAlarmId = (alarmId: string | null) => {
+    setInternalSelectedAlarmId(alarmId)
+    onSelectAlarmId?.(alarmId)
+  }
 
   // Scope alarms to the selected device, newest first (§5.2)
   const deviceAlarms = useMemo(() => {
@@ -85,8 +96,11 @@ export const NodeAlertsTab: React.FC<NodeAlertsTabProps> = ({
   }, [alarms, node.id])
 
   const selectedAlarm = useMemo(
-    () => (selectedAlarmId ? deviceAlarms.find((a) => a.id === selectedAlarmId) ?? null : null),
-    [deviceAlarms, selectedAlarmId]
+    () =>
+      effectiveSelectedAlarmId
+        ? deviceAlarms.find((a) => a.id === effectiveSelectedAlarmId) ?? null
+        : null,
+    [deviceAlarms, effectiveSelectedAlarmId]
   )
 
   return (
@@ -117,7 +131,7 @@ export const NodeAlertsTab: React.FC<NodeAlertsTabProps> = ({
             <button
               type="button"
               data-testid="node-alerts-back-btn"
-              onClick={() => setSelectedAlarmId(null)}
+              onClick={() => handleSelectAlarmId(null)}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 font-mono text-[10px] font-bold text-sky-600 dark:text-sky-400 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-3 h-3" />
@@ -261,11 +275,11 @@ export const NodeAlertsTab: React.FC<NodeAlertsTabProps> = ({
                 tabIndex={0}
                 data-testid={`node-alert-row-${alarm.id}`}
                 data-current-incident={alarm.isCurrentIncident}
-                onClick={() => setSelectedAlarmId(alarm.id)}
+                onClick={() => handleSelectAlarmId(alarm.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
-                    setSelectedAlarmId(alarm.id)
+                    handleSelectAlarmId(alarm.id)
                   }
                 }}
                 className={cn(
