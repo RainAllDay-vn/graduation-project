@@ -7,6 +7,8 @@ spring:
       type: none
 
 app:
+  ai:
+    engine: rule-based
   rag:
     indexing-enabled: false
   sources:

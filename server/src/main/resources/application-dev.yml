@@ -5,10 +5,23 @@ spring:
       embedding: ${AI_EMBEDDING_PROVIDER:gemini}
     vectorstore:
       type: ${AI_VECTORSTORE_TYPE:pgvector}
+    openai:
+      chat:
+        base-url: ${AI_CHAT_BASE_URL:https://generativelanguage.googleapis.com}
+        completions-path: ${AI_CHAT_COMPLETIONS_PATH:/v1beta/openai/chat/completions}
+        api-key: ${GEMINI_API_KEY:demo-key}
+        options:
+          model: ${GEMINI_CHAT_MODEL:gemini-2.5-flash}
+          temperature: 0.2
+          reasoning-effort: ${GEMINI_REASONING_EFFORT:low}
 
 app:
+  ai:
+    engine: ${AI_ENGINE:rag}
   rag:
     indexing-enabled: ${RAG_INDEXING_ENABLED:true}
+    retrieval:
+      min-similarity-score: ${RAG_MIN_SIMILARITY:0.65}
   sources:
     sync:
       simulated: false
