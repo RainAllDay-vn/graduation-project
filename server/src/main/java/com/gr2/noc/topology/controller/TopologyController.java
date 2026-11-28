@@ -23,11 +23,10 @@ public class TopologyController implements TopologyApi {
     private final TopologyService topologyService;
 
     @Override
-    public ResponseEntity<TopologyGraph> getTopology(List<String> focusNodeIds, DeviceLayer focusLayer,
-                                                     String incidentId, Integer kHop, Integer maxNodes,
-                                                     DeviceLayer layer, String region) {
+    public ResponseEntity<TopologyGraph> getTopology(List<String> focusNodeIds, String incidentId,
+                                                     Integer kHop, Integer maxNodes, String region) {
         return ResponseEntity.ok(
-                topologyService.getTopology(focusNodeIds, focusLayer, incidentId, kHop, maxNodes, layer, region)
+                topologyService.getTopology(focusNodeIds, incidentId, kHop, maxNodes, region)
         );
     }
 

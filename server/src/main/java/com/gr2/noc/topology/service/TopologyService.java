@@ -16,8 +16,8 @@ import java.util.List;
 
 public interface TopologyService {
 
-    TopologyGraph getTopology(List<String> focusNodeIds, DeviceLayer focusLayer, String incidentId, Integer kHop,
-                              Integer maxNodes, DeviceLayer layer, String region);
+    TopologyGraph getTopology(List<String> focusNodeIds, String incidentId, Integer kHop,
+                              Integer maxNodes, String region);
 
     TopologyGraph getFullGraph();
 

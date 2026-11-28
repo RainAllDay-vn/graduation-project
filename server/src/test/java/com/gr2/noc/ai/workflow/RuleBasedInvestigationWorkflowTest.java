@@ -134,7 +134,7 @@ class RuleBasedInvestigationWorkflowTest {
         when(telemetryService.getMetricTimeseries(anyString(), anyString(), any(), any()))
                 .thenReturn(TelemetryMetricSeries.builder()
                         .deviceId(DEVICE_ID).metricName("CPU").points(List.of()).build());
-        when(topologyService.getTopology(List.of(DEVICE_ID), null, null, 1, null, null, null)).thenReturn(graph);
+        when(topologyService.getTopology(List.of(DEVICE_ID), null, 1, null, null)).thenReturn(graph);
         when(documentRepository.findByIndexingStatusOrderByCreatedAtDesc(IndexingStatus.READY))
                 .thenReturn(List.of(runbook));
         when(hypothesisService.createHypothesis(anyString(), any())).thenAnswer(invocation -> {

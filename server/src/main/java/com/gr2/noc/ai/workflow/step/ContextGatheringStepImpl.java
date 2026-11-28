@@ -101,7 +101,7 @@ public class ContextGatheringStepImpl implements ContextGatheringStep {
         }
         try {
             return topologyService.getTopology(
-                    List.of(primaryDeviceId), null, null, EPICENTER_HOP_COUNT, null, null, null);
+                    List.of(primaryDeviceId), null, EPICENTER_HOP_COUNT, null, null);
         } catch (ResponseStatusException ex) {
             if (ex.getStatusCode() == HttpStatus.NOT_FOUND) {
                 return TopologyGraph.of(null, null);

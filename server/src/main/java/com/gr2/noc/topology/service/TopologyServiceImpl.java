@@ -32,10 +32,10 @@ public class TopologyServiceImpl implements TopologyService {
     }
 
     @Override
-    public TopologyGraph getTopology(List<String> focusNodeIds, DeviceLayer focusLayer, String incidentId,
-                                     Integer kHop, Integer maxNodes, DeviceLayer layer, String region) {
+    public TopologyGraph getTopology(List<String> focusNodeIds, String incidentId,
+                                     Integer kHop, Integer maxNodes, String region) {
         List<NetworkDevice> allDevices = getAllDevices();
-        Set<String> startIds = resolveStartIds(focusNodeIds, focusLayer, incidentId, layer, region, allDevices);
+        Set<String> startIds = resolveStartIds(focusNodeIds, incidentId, region, allDevices);
         if (startIds.isEmpty()) {
             return TopologyGraph.of(Collections.emptyList(), Collections.emptyList());
         }
@@ -49,7 +49,7 @@ public class TopologyServiceImpl implements TopologyService {
 
         GraphIndex index = buildGraphIndex(allDevices);
 
-        Set<String> visited = boundedBfs(startIds, effectiveK, effectiveMaxNodes, index, layer, region);
+        Set<String> visited = boundedBfs(startIds, effectiveK, effectiveMaxNodes, index, region);
 
         return collectGraph(visited, index.deviceMap());
     }
@@ -106,8 +106,8 @@ public class TopologyServiceImpl implements TopologyService {
     private static final int MAX_K_HOP = 3;
     private static final int DEFAULT_MAX_NODES = 50;
 
-    private Set<String> resolveStartIds(List<String> focusNodeIds, DeviceLayer focusLayer, String incidentId,
-                                        DeviceLayer layer, String region, List<NetworkDevice> allDevices) {
+    private Set<String> resolveStartIds(List<String> focusNodeIds, String incidentId,
+                                        String region, List<NetworkDevice> allDevices) {
         if (incidentId != null && !incidentId.isBlank()) {
             Incident incident = incidentRepository.findById(incidentId)
                     .orElseThrow(() -> new ResponseStatusException(
@@ -146,25 +146,8 @@ public class TopologyServiceImpl implements TopologyService {
             return startIds;
         }
 
-        if (focusLayer != null) {
-            List<NetworkDevice> layerDevices = allDevices.stream()
-                    .filter(d -> d.getLayer() == focusLayer)
-                    .toList();
-            if (layerDevices.isEmpty()) {
-                throw new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "No devices found for focus layer: " + focusLayer
-                );
-            }
-            Set<String> startIds = new LinkedHashSet<>();
-            for (NetworkDevice device : layerDevices) {
-                startIds.add(device.getId());
-            }
-            return startIds;
-        }
-
-        List<NetworkDevice> candidates = (layer != null || (region != null && !region.isBlank()))
-                ? allDevices.stream().filter(d -> matchesTraversalFilter(d, layer, region)).toList()
+        List<NetworkDevice> candidates = (region != null && !region.isBlank())
+                ? allDevices.stream().filter(d -> matchesRegion(d, region)).toList()
                 : allDevices;
         if (candidates.isEmpty()) {
             return Collections.emptySet();
@@ -174,10 +157,11 @@ public class TopologyServiceImpl implements TopologyService {
     }
 
     private Set<String> boundedBfs(Set<String> startIds, int maxHops, int maxNodes, GraphIndex index,
-                                   DeviceLayer layer, String region) {
+                                   String region) {
         Set<String> visited = new LinkedHashSet<>();
         Queue<String> queue = new LinkedList<>();
         Map<String, Integer> distance = new HashMap<>();
+        boolean hasRegionFilter = region != null && !region.isBlank();
 
         for (String startId : startIds) {
             if (visited.size() >= maxNodes) {
@@ -201,8 +185,7 @@ public class TopologyServiceImpl implements TopologyService {
                     continue;
                 }
                 NetworkDevice device = index.deviceMap().get(neighbor);
-                if (device != null && (layer != null || region != null && !region.isBlank())
-                        && !matchesTraversalFilter(device, layer, region)) {
+                if (device != null && hasRegionFilter && !matchesRegion(device, region)) {
                     continue;
                 }
                 if (visited.size() >= maxNodes) {
@@ -214,13 +197,6 @@ public class TopologyServiceImpl implements TopologyService {
             }
         }
         return visited;
-    }
-
-    private boolean matchesTraversalFilter(NetworkDevice device, DeviceLayer layer, String region) {
-        if (layer != null && device.getLayer() != layer) {
-            return false;
-        }
-        return region == null || region.isBlank() || matchesRegion(device, region);
     }
 
     private boolean matchesRegion(NetworkDevice device, String region) {

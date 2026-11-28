@@ -243,16 +243,6 @@ class TopologyControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("Should use all devices of focusLayer as starting points")
-        void shouldUseFocusLayerAsStartingPoints() throws Exception {
-            mockMvc.perform(get("/api/topology")
-                            .param("focusLayer", "CORE")
-                            .param("kHop", "1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-01", "TEST-AGG-01")));
-        }
-
-        @Test
         @DisplayName("Should cap returned graph at maxNodes keeping the closest nodes")
         void shouldCapGraphAtMaxNodes() throws Exception {
             mockMvc.perform(get("/api/topology")
@@ -343,18 +333,6 @@ class TopologyControllerIntegrationTest {
                     .andExpect(jsonPath("$.nodes[*].id",
                             hasItems("TEST-CORE-01", "TEST-EXCH-01", "TEST-AGG-01", "TEST-CORE-02")))
                     .andExpect(jsonPath("$.nodes[*].id", not(hasItem("UNKNOWN-DEVICE"))));
-        }
-
-        @Test
-        @DisplayName("Should apply layer as traversal filter while keeping start points")
-        void shouldApplyLayerTraversalFilter() throws Exception {
-            mockMvc.perform(get("/api/topology")
-                            .param("focusNodeIds", "TEST-AGG-01")
-                            .param("kHop", "1")
-                            .param("layer", "CORE"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-AGG-01", "TEST-CORE-01")))
-                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-EXCH-01"))));
         }
 
         @Test

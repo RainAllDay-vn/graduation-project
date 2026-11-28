@@ -78,7 +78,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     ? (Math.min(parsedKHop, 3) as KHopDistance)
     : undefined
 
-  // 2. Fetch topology graph centered on focus node(s), incident epicenter, or default CORE layer
+  // 2. Fetch topology graph centered on focus node(s), incident epicenter, or default random node
   const {
     data: remoteData,
     isLoading,
@@ -95,7 +95,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
               incidentId: incidentId || undefined,
               kHop,
             }
-          : { focusLayer: 'CORE' }
+          : undefined
       ),
     enabled: !mockData,
     staleTime: 30000,
