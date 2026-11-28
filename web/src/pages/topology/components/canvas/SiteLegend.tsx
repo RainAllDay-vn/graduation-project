@@ -48,7 +48,7 @@ export const SiteLegend: React.FC<SiteLegendProps> = ({
       aria-label="Site legend and quick-focus"
       data-testid="topology-site-legend"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2 max-w-[min(760px,calc(100vw-24rem))]">
         {sites.map((site) => {
           const color = SITE_COLORS[site] || getSiteColor(site)
           const isSelected = selectedSite?.toUpperCase() === site.toUpperCase()

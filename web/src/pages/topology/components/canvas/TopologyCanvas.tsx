@@ -225,7 +225,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
     }
   }
 
-  // Pre-calculate site device counts for legend display
+  // Pre-calculate site device counts and dynamic legend site list
   const siteCounts = useMemo(() => {
     const counts: Record<string, number> = {}
     nodes.forEach((n) => {
@@ -235,6 +235,12 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
     })
     return counts
   }, [nodes])
+
+  const legendSites = useMemo(() => {
+    const uniqueSites = Object.keys(siteCounts)
+    if (uniqueSites.length === 0) return undefined
+    return uniqueSites.sort((a, b) => a.localeCompare(b))
+  }, [siteCounts])
 
   // Derive dimmed nodes based on active site quick-focus (Stylebook §4.4) & BFS Ego-Network (Stylebook §3.5)
   const effectiveDimmedNodeIds = useMemo(() => {
@@ -707,6 +713,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
           selectedSite={activeSelectedSite}
           onSiteClick={handleSiteClick}
           siteCounts={siteCounts}
+          sites={legendSites}
         />
       )}
 
