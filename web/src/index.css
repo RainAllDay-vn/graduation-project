@@ -173,3 +173,7 @@
     background-color: var(--paper-soft);
   }
 }
+
+.topology-interacting * {
+  transition-duration: 0ms !important;
+}

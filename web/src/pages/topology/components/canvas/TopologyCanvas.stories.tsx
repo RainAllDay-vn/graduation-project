@@ -1,4 +1,5 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import type { DeviceSummary, LinkSummary } from '@/api/topology'
 import { TopologyCanvas } from './TopologyCanvas'
 import { sampleNodes, sampleLinks } from './mockTopologyData'
 
@@ -397,6 +398,139 @@ export const LevelOfDetailFar: Story = {
   render: (args) => (
     <div className="dark w-full h-[680px] bg-[#0b0f19] p-4 flex items-center justify-center">
       <div className="w-[1200px] h-[680px] border border-slate-800 rounded-xl overflow-hidden shadow-2xl relative">
+        <TopologyCanvas {...args} />
+      </div>
+    </div>
+  ),
+}
+
+function buildLargeTopology(): { nodes: DeviceSummary[]; links: LinkSummary[] } {
+  const sites = ['SITE-1', 'SITE-2', 'SITE-3', 'SITE-4']
+  const nodes: DeviceSummary[] = []
+  const links: LinkSummary[] = []
+
+  const igwIds = ['IGW-01', 'IGW-HP-002', 'IGW-DN-003', 'IGW-HUE-004', 'IGW-HCM-005']
+  igwIds.forEach((id, i) => {
+    nodes.push({
+      id,
+      name: `Border Gateway ${id}`,
+      layer: 'IGW',
+      region: 'National',
+      site: sites[i % sites.length],
+      ipAddress: `10.10.0.${i + 1}`,
+      model: 'Cisco ASR-9922',
+      status: i === 3 ? 'DEGRADED' : 'ACTIVE',
+      accessDeviceCount: 0,
+      accessErrorCount: 0,
+    })
+  })
+
+  const coreIds: string[] = []
+  for (let i = 1; i <= 24; i++) {
+    const id = `CORE-${i <= 6 ? 'HN' : i <= 12 ? 'HP' : i <= 18 ? 'DN' : 'HUE'}-${String(i).padStart(3, '0')}`
+    coreIds.push(id)
+    nodes.push({
+      id,
+      name: `Core Backbone ${id}`,
+      layer: 'CORE',
+      region: 'National',
+      site: sites[i % sites.length],
+      ipAddress: `10.20.0.${i}`,
+      model: 'Nokia 7750 SR',
+      status: i === 10 ? 'DEGRADED' : 'ACTIVE',
+      accessDeviceCount: 0,
+      accessErrorCount: 0,
+    })
+  }
+
+  const aggIds: string[] = []
+  for (let i = 1; i <= 71; i++) {
+    const id = `AGG-${i <= 18 ? 'CT' : i <= 36 ? 'DN' : i <= 54 ? 'HN' : 'HUE'}-${String(i).padStart(3, '0')}`
+    aggIds.push(id)
+    nodes.push({
+      id,
+      name: `Aggregation Router ${id}`,
+      layer: 'AGGREGATION',
+      region: 'Metro',
+      site: sites[i % sites.length],
+      ipAddress: `10.100.1.${i}`,
+      model: 'Nokia 7750 SR',
+      status: i % 19 === 0 ? 'CRITICAL' : i % 13 === 0 ? 'DEGRADED' : 'ACTIVE',
+      accessDeviceCount: 15 + (i % 12),
+      accessErrorCount: i % 19 === 0 ? 2 : 0,
+    })
+  }
+
+  let linkSeq = 1
+  igwIds.forEach((igwId, idx) => {
+    for (let j = 0; j < 5; j++) {
+      const targetCore = coreIds[(idx * 5 + j) % coreIds.length]
+      links.push({
+        linkId: `L-IGW-${linkSeq++}`,
+        sourceDeviceId: igwId,
+        targetDeviceId: targetCore,
+        sourcePort: `HundredGig0/1/${j + 1}`,
+        targetPort: `HundredGig0/2/${idx + 1}`,
+        linkType: 'PHYSICAL_FIBER',
+        capacityGbps: 100,
+        operStatus: 'UP',
+        utilizationPercent: 35 + ((linkSeq * 7) % 50),
+      })
+    }
+  })
+
+  aggIds.forEach((aggId, idx) => {
+    const primaryCore = coreIds[idx % coreIds.length]
+    const secondaryCore = coreIds[(idx + 3) % coreIds.length]
+    links.push({
+      linkId: `L-CORE-${linkSeq++}`,
+      sourceDeviceId: primaryCore,
+      targetDeviceId: aggId,
+      sourcePort: `HundredGig0/3/${(idx % 8) + 1}`,
+      targetPort: 'HundredGig0/0/1',
+      linkType: 'PHYSICAL_FIBER',
+      capacityGbps: 100,
+      operStatus: idx % 23 === 0 ? 'DEGRADED' : 'UP',
+      utilizationPercent: 40 + ((idx * 5) % 45),
+    })
+    links.push({
+      linkId: `L-CORE-${linkSeq++}`,
+      sourceDeviceId: secondaryCore,
+      targetDeviceId: aggId,
+      sourcePort: `HundredGig0/3/${((idx + 2) % 8) + 1}`,
+      targetPort: 'HundredGig0/0/2',
+      linkType: 'PHYSICAL_FIBER',
+      capacityGbps: 40,
+      operStatus: 'UP',
+      utilizationPercent: 20 + ((idx * 3) % 40),
+      isBackup: idx % 4 === 0,
+    })
+  })
+
+  return { nodes, links }
+}
+
+const largeTopologyData = buildLargeTopology()
+
+/**
+ * Story 15: LargeTopology100Nodes
+ * Reproduces a 100-device / 167-link stratified topology (5 IGW, 24 CORE, 71 AGGREGATION):
+ * - Opens at readable 1:1 scale centered horizontally instead of shrinking all 100 nodes into view
+ * - Drag anywhere on canvas or over links to pan smoothly; scroll to zoom around cursor
+ * - Click FIT to zoom out to full-network overview (LOD far), and 1:1 to return to readable detail
+ */
+export const LargeTopology100Nodes: Story = {
+  args: {
+    nodes: largeTopologyData.nodes,
+    links: largeTopologyData.links,
+    locale: 'vi',
+    showLegend: true,
+    showControls: true,
+    showTooltip: true,
+  },
+  render: (args) => (
+    <div className="w-full h-[760px] bg-slate-100 p-4 flex items-center justify-center">
+      <div className="w-full h-full border border-slate-300 rounded-xl overflow-hidden shadow-xl relative">
         <TopologyCanvas {...args} />
       </div>
     </div>

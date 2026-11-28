@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class TopologyServiceImpl implements TopologyService {
@@ -31,15 +32,22 @@ public class TopologyServiceImpl implements TopologyService {
     }
 
     @Override
-    public TopologyGraph getTopology(List<String> focusNodeIds, DeviceLayer focusLayer, Integer kHop, Integer maxNodes,
-                                     DeviceLayer layer, String region) {
-        Set<String> startIds = resolveStartIds(focusNodeIds, focusLayer);
-        int effectiveK = (kHop == null || kHop <= 0) ? Integer.MAX_VALUE : kHop;
+    public TopologyGraph getTopology(List<String> focusNodeIds, DeviceLayer focusLayer, String incidentId,
+                                     Integer kHop, Integer maxNodes, DeviceLayer layer, String region) {
+        List<NetworkDevice> allDevices = getAllDevices();
+        Set<String> startIds = resolveStartIds(focusNodeIds, focusLayer, incidentId, layer, region, allDevices);
+        if (startIds.isEmpty()) {
+            return TopologyGraph.of(Collections.emptyList(), Collections.emptyList());
+        }
+
+        int effectiveK = (kHop == null || kHop < 1)
+                ? MAX_K_HOP
+                : Math.min(kHop, MAX_K_HOP);
         int effectiveMaxNodes = (maxNodes == null || maxNodes < 1)
                 ? DEFAULT_MAX_NODES
                 : Math.min(maxNodes, DEFAULT_MAX_NODES);
 
-        GraphIndex index = buildGraphIndex(getAllDevices());
+        GraphIndex index = buildGraphIndex(allDevices);
 
         Set<String> visited = boundedBfs(startIds, effectiveK, effectiveMaxNodes, index, layer, region);
 
@@ -95,9 +103,32 @@ public class TopologyServiceImpl implements TopologyService {
         return links;
     }
 
-    private static final int DEFAULT_MAX_NODES = 100;
+    private static final int MAX_K_HOP = 3;
+    private static final int DEFAULT_MAX_NODES = 50;
 
-    private Set<String> resolveStartIds(List<String> focusNodeIds, DeviceLayer focusLayer) {
+    private Set<String> resolveStartIds(List<String> focusNodeIds, DeviceLayer focusLayer, String incidentId,
+                                        DeviceLayer layer, String region, List<NetworkDevice> allDevices) {
+        if (incidentId != null && !incidentId.isBlank()) {
+            Incident incident = incidentRepository.findById(incidentId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Incident not found with ID: " + incidentId
+                    ));
+            String primaryDeviceId = incident.getPrimaryDeviceId();
+            if (primaryDeviceId == null || primaryDeviceId.isBlank()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Incident has no primary device ID: " + incidentId
+                );
+            }
+            NetworkDevice focusDevice = findDeviceById(primaryDeviceId.trim())
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.NOT_FOUND,
+                            "Focus device not found with ID: " + primaryDeviceId
+                    ));
+            return Set.of(focusDevice.getId());
+        }
+
         boolean hasFocusIds = focusNodeIds != null && focusNodeIds.stream().anyMatch(id -> id != null && !id.isBlank());
         if (hasFocusIds) {
             Set<String> startIds = new LinkedHashSet<>();
@@ -116,7 +147,7 @@ public class TopologyServiceImpl implements TopologyService {
         }
 
         if (focusLayer != null) {
-            List<NetworkDevice> layerDevices = getAllDevices().stream()
+            List<NetworkDevice> layerDevices = allDevices.stream()
                     .filter(d -> d.getLayer() == focusLayer)
                     .toList();
             if (layerDevices.isEmpty()) {
@@ -132,10 +163,14 @@ public class TopologyServiceImpl implements TopologyService {
             return startIds;
         }
 
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Starting points are required: provide focusNodeIds or focusLayer"
-        );
+        List<NetworkDevice> candidates = (layer != null || (region != null && !region.isBlank()))
+                ? allDevices.stream().filter(d -> matchesTraversalFilter(d, layer, region)).toList()
+                : allDevices;
+        if (candidates.isEmpty()) {
+            return Collections.emptySet();
+        }
+        NetworkDevice randomDevice = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+        return Set.of(randomDevice.getId());
     }
 
     private Set<String> boundedBfs(Set<String> startIds, int maxHops, int maxNodes, GraphIndex index,
@@ -233,41 +268,6 @@ public class TopologyServiceImpl implements TopologyService {
     }
 
     private record GraphIndex(Map<String, NetworkDevice> deviceMap, Map<String, Set<String>> neighbors) {
-    }
-
-    @Override
-    public TopologyGraph getSubgraph(String focusNodeId, String incidentId, Integer kHop) {
-        String effectiveFocusId = focusNodeId;
-
-        if (incidentId != null && !incidentId.isBlank()) {
-            Incident incident = incidentRepository.findById(incidentId)
-                    .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND,
-                            "Incident not found with ID: " + incidentId
-                    ));
-            effectiveFocusId = incident.getPrimaryDeviceId();
-        }
-
-        if (effectiveFocusId == null || effectiveFocusId.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Either focusNodeId or incidentId must be provided"
-            );
-        }
-
-        final String targetFocusId = effectiveFocusId;
-        NetworkDevice focusDevice = findDeviceById(targetFocusId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Focus device not found with ID: " + targetFocusId
-                ));
-
-        int effectiveK = (kHop == null || kHop <= 0) ? Integer.MAX_VALUE : kHop;
-        GraphIndex index = buildGraphIndex(getAllDevices());
-
-        Set<String> visited = boundedBfs(Set.of(focusDevice.getId()), effectiveK, DEFAULT_MAX_NODES, index, null, null);
-
-        return collectGraph(visited, index.deviceMap());
     }
 
     @Override

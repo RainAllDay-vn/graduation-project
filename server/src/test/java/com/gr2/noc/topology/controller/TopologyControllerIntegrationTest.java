@@ -187,16 +187,58 @@ class TopologyControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("Should return 400 Bad Request when no starting points are provided")
-        void shouldReturn400WhenNoStartingPoints() throws Exception {
+        @DisplayName("Should choose a random node as focus node when no filter info is provided")
+        void shouldChooseRandomFocusNodeWhenNoFilterProvided() throws Exception {
             mockMvc.perform(get("/api/topology"))
-                    .andExpect(status().isBadRequest());
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.nodes", hasSize(greaterThanOrEqualTo(1))))
+                    .andExpect(jsonPath("$.nodes[*].id",
+                            hasItem(anyOf(is("TEST-CORE-01"), is("TEST-AGG-01"), is("TEST-EXCH-01"), is("TEST-CORE-02")))));
+        }
+
+        @Test
+        @DisplayName("Should return empty graph when no filter info is provided and topology has no devices")
+        void shouldReturnEmptyGraphWhenNoDevicesAndNoFilter() throws Exception {
+            topologyService.clearAll();
+
+            mockMvc.perform(get("/api/topology"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes", hasSize(0)))
+                    .andExpect(jsonPath("$.links", hasSize(0)));
         }
 
         @Test
         @DisplayName("Should return 404 Not Found when focusNodeId does not exist")
         void shouldReturn404WhenFocusNodeNotFound() throws Exception {
             mockMvc.perform(get("/api/topology").param("focusNodeIds", "NON-EXISTENT"))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("Should return graph centered at incident epicenter when incidentId is provided")
+        void shouldReturnTopologyByIncidentId() throws Exception {
+            Incident incident = Incident.builder()
+                    .id("INC-TOPO-TEST-01")
+                    .title("Incident for topology test")
+                    .severity(Severity.CRITICAL)
+                    .status(IncidentStatus.INVESTIGATING)
+                    .primaryDeviceId("TEST-AGG-01")
+                    .openedAt(Instant.now())
+                    .build();
+            incidentRepository.save(incident);
+
+            mockMvc.perform(get("/api/topology")
+                            .param("incidentId", "INC-TOPO-TEST-01")
+                            .param("kHop", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-AGG-01", "TEST-CORE-01", "TEST-EXCH-01")));
+        }
+
+        @Test
+        @DisplayName("Should return 404 Not Found when incidentId does not exist")
+        void shouldReturn404WhenIncidentNotFound() throws Exception {
+            mockMvc.perform(get("/api/topology").param("incidentId", "NON-EXISTENT-INCIDENT"))
                     .andExpect(status().isNotFound());
         }
 
@@ -220,6 +262,75 @@ class TopologyControllerIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes", hasSize(2)))
                     .andExpect(jsonPath("$.nodes[*].id", hasItem("TEST-AGG-01")));
+        }
+
+        @Test
+        @DisplayName("Should cap topology at 50 closest nodes even when maxNodes exceeds cap")
+        void shouldCapTopologyAt50Nodes() throws Exception {
+            topologyService.createDevice(CreateDeviceRequest.builder()
+                    .id("SUB-CAP-ROOT")
+                    .name("Subgraph Cap Root")
+                    .layer(DeviceLayer.CORE)
+                    .build());
+
+            for (int i = 1; i <= 60; i++) {
+                String childId = "SUB-CAP-" + i;
+                topologyService.createDevice(CreateDeviceRequest.builder()
+                        .id(childId)
+                        .name("Subgraph Cap Child " + i)
+                        .layer(DeviceLayer.AGGREGATION)
+                        .build());
+                topologyService.createLink(CreateLinkRequest.builder()
+                        .linkId("LINK-SUB-CAP-" + i)
+                        .sourceDeviceId("SUB-CAP-ROOT")
+                        .targetDeviceId(childId)
+                        .sourcePort("et-0/0/1")
+                        .targetPort("et-0/0/1")
+                        .build());
+            }
+
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "SUB-CAP-ROOT")
+                            .param("maxNodes", "500"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes", hasSize(50)))
+                    .andExpect(jsonPath("$.nodes[*].id", hasItem("SUB-CAP-ROOT")));
+        }
+
+        @Test
+        @DisplayName("Should cap kHop at 3 hops even when kHop exceeds 3 or is omitted")
+        void shouldCapKHopAt3Hops() throws Exception {
+            for (int i = 0; i <= 4; i++) {
+                topologyService.createDevice(CreateDeviceRequest.builder()
+                        .id("KHOP-CHAIN-" + i)
+                        .name("KHop Chain " + i)
+                        .layer(DeviceLayer.CORE)
+                        .build());
+                if (i > 0) {
+                    topologyService.createLink(CreateLinkRequest.builder()
+                            .linkId("LINK-KHOP-" + i)
+                            .sourceDeviceId("KHOP-CHAIN-" + (i - 1))
+                            .targetDeviceId("KHOP-CHAIN-" + i)
+                            .sourcePort("et-0/0/1")
+                            .targetPort("et-0/0/1")
+                            .build());
+                }
+            }
+
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "KHOP-CHAIN-0")
+                            .param("kHop", "10"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes[*].id",
+                            hasItems("KHOP-CHAIN-0", "KHOP-CHAIN-1", "KHOP-CHAIN-2", "KHOP-CHAIN-3")))
+                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("KHOP-CHAIN-4"))));
+
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "KHOP-CHAIN-0"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes[*].id",
+                            hasItems("KHOP-CHAIN-0", "KHOP-CHAIN-1", "KHOP-CHAIN-2", "KHOP-CHAIN-3")))
+                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("KHOP-CHAIN-4"))));
         }
 
         @Test
@@ -256,94 +367,6 @@ class TopologyControllerIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-01", "TEST-CORE-02")))
                     .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-AGG-01"))));
-        }
-    }
-
-    @Nested
-    @DisplayName("GET /api/topology/subgraph")
-    class GetSubgraphTests {
-
-        @Test
-        @DisplayName("Should return 1-hop subgraph around focusNodeId")
-        void shouldReturn1HopSubgraphByNodeId() throws Exception {
-            mockMvc.perform(get("/api/topology/subgraph")
-                            .param("focusNodeId", "TEST-AGG-01")
-                            .param("kHop", "1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-AGG-01", "TEST-CORE-01", "TEST-EXCH-01")))
-                    .andExpect(jsonPath("$.links", hasSize(greaterThanOrEqualTo(2))));
-        }
-
-        @Test
-        @DisplayName("Should return 1-hop subgraph centered at incident epicenter")
-        void shouldReturnSubgraphByIncidentId() throws Exception {
-            Incident incident = Incident.builder()
-                    .id("INC-TOPO-TEST-01")
-                    .title("Incident for topology test")
-                    .severity(Severity.CRITICAL)
-                    .status(IncidentStatus.INVESTIGATING)
-                    .primaryDeviceId("TEST-AGG-01")
-                    .openedAt(Instant.now())
-                    .build();
-            incidentRepository.save(incident);
-
-            mockMvc.perform(get("/api/topology/subgraph")
-                            .param("incidentId", "INC-TOPO-TEST-01")
-                            .param("kHop", "1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes[*].id", hasItem("TEST-AGG-01")));
-        }
-
-        @Test
-        @DisplayName("Should return 400 Bad Request when neither focusNodeId nor incidentId is provided")
-        void shouldReturn400WhenNoParam() throws Exception {
-            mockMvc.perform(get("/api/topology/subgraph"))
-                    .andExpect(status().isBadRequest());
-        }
-
-        @Test
-        @DisplayName("Should return 404 Not Found when focusNodeId does not exist")
-        void shouldReturn404WhenNodeNotFound() throws Exception {
-            mockMvc.perform(get("/api/topology/subgraph").param("focusNodeId", "NON-EXISTENT"))
-                    .andExpect(status().isNotFound());
-        }
-
-        @Test
-        @DisplayName("Should cap subgraph at 100 closest nodes")
-        void shouldCapSubgraphAt100Nodes() throws Exception {
-            topologyService.createDevice(CreateDeviceRequest.builder()
-                    .id("SUB-CAP-ROOT")
-                    .name("Subgraph Cap Root")
-                    .layer(DeviceLayer.CORE)
-                    .build());
-
-            for (int i = 1; i <= 105; i++) {
-                String childId = "SUB-CAP-" + i;
-                topologyService.createDevice(CreateDeviceRequest.builder()
-                        .id(childId)
-                        .name("Subgraph Cap Child " + i)
-                        .layer(DeviceLayer.AGGREGATION)
-                        .build());
-                topologyService.createLink(CreateLinkRequest.builder()
-                        .linkId("LINK-SUB-CAP-" + i)
-                        .sourceDeviceId("SUB-CAP-ROOT")
-                        .targetDeviceId(childId)
-                        .sourcePort("et-0/0/1")
-                        .targetPort("et-0/0/1")
-                        .build());
-            }
-
-            mockMvc.perform(get("/api/topology/subgraph").param("focusNodeId", "SUB-CAP-ROOT"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes", hasSize(100)))
-                    .andExpect(jsonPath("$.nodes[*].id", hasItem("SUB-CAP-ROOT")));
-
-            mockMvc.perform(get("/api/topology")
-                            .param("focusNodeIds", "SUB-CAP-ROOT")
-                            .param("maxNodes", "500"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes", hasSize(100)))
-                    .andExpect(jsonPath("$.nodes[*].id", hasItem("SUB-CAP-ROOT")));
         }
     }
 

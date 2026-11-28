@@ -22,33 +22,27 @@ import java.util.List;
 public interface TopologyApi {
 
     /**
-     * Retrieve a bounded topology graph centered on forced starting points.
-     * Starting points are mandatory: focusNodeIds (repeatable or comma-separated),
-     * or focusLayer (all devices of that layer act as starting points).
+     * Retrieve a bounded topology graph centered on starting points.
+     * Starting points are resolved from:
+     * - incidentId (uses the incident's primaryDeviceId),
+     * - focusNodeIds (repeatable or comma-separated),
+     * - focusLayer (all devices of that layer act as starting points).
+     * If none are provided, a random device (matching layer/region filters when provided) is chosen as the focus node.
      * The graph is produced by a multi-source BFS of kHop radius around the start points,
-     * capped at maxNodes (default and hard cap 100; closest nodes kept). layer and region act as traversal filters.
-     * Returns 400 if no starting points are provided, 404 if a focus id or focus layer matches no device.
+     * capped at 3 hops (default and hard cap 3; non-unlimited) and maxNodes (default and hard cap 50; closest nodes kept).
+     * layer and region act as traversal filters.
+     * Returns 404 if a focus id, incident id, or focus layer matches no device/incident,
+     * or 400 if an incident has no primary device.
      */
     @GetMapping
     ResponseEntity<TopologyGraph> getTopology(
             @RequestParam(required = false) List<String> focusNodeIds,
             @RequestParam(required = false) DeviceLayer focusLayer,
+            @RequestParam(required = false) String incidentId,
             @RequestParam(required = false) Integer kHop,
             @RequestParam(required = false) Integer maxNodes,
             @RequestParam(required = false) DeviceLayer layer,
             @RequestParam(required = false) String region
-    );
-
-    /**
-     * Retrieve a focused subgraph (capped at 100 closest nodes):
-     * - By focusNodeId and kHop radius (1-hop, 2-hop, 3-hop, or unlimited).
-     * - Or by incidentId (automatically focuses on the incident's epicenter device).
-     */
-    @GetMapping("/subgraph")
-    ResponseEntity<TopologyGraph> getSubgraph(
-            @RequestParam(required = false) String focusNodeId,
-            @RequestParam(required = false) String incidentId,
-            @RequestParam(required = false) Integer kHop
     );
 
     /**

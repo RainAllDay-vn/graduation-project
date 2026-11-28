@@ -39,7 +39,7 @@ export interface DisplaySettingsTabProps {
 export const DisplaySettingsTab: React.FC<DisplaySettingsTabProps> = ({
   settings,
   onSettingChange,
-  kHop = 'all',
+  kHop = 3,
   filterMode = 'ghost',
   onKHopChange,
   onFilterModeChange,
@@ -85,7 +85,6 @@ export const DisplaySettingsTab: React.FC<DisplaySettingsTabProps> = ({
     { value: 1, label: '1-Hop' },
     { value: 2, label: '2-Hop' },
     { value: 3, label: '3-Hop' },
-    { value: 'all', label: isEn ? 'All' : 'Tất cả' },
   ]
 
   return (
@@ -149,7 +148,7 @@ export const DisplaySettingsTab: React.FC<DisplaySettingsTabProps> = ({
           {isEn ? 'HOP RADIUS (k-HOP)' : 'BÁN KÍNH BƯỚC NHẢY (k-HOP)'}
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
           {khopOptions.map((opt) => {
             const isActive = kHop === opt.value
             return (

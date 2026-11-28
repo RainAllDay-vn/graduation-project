@@ -11,8 +11,10 @@ import {
 
 export interface TopologyEdgeProps {
   link: LinkSummary
-  sourcePos: { x: number; y: number }
-  targetPos: { x: number; y: number }
+  sourcePos: { x: number; y: number; width?: number; height?: number }
+  targetPos: { x: number; y: number; width?: number; height?: number }
+  sourceStagger?: number
+  targetStagger?: number
   isSelected?: boolean
   isHovered?: boolean
   isDimmed?: boolean
@@ -32,6 +34,8 @@ export const TopologyEdge: React.FC<TopologyEdgeProps> = ({
   link,
   sourcePos,
   targetPos,
+  sourceStagger,
+  targetStagger,
   isSelected = false,
   isHovered = false,
   isDimmed = false,
@@ -46,7 +50,12 @@ export const TopologyEdge: React.FC<TopologyEdgeProps> = ({
   onMouseLeave,
   className,
 }) => {
-  const coords = computeEdgeCoordinates(sourcePos, targetPos)
+  const nodeHalfWidth = (sourcePos.width ?? 84) / 2
+  const nodeHalfHeight = (sourcePos.height ?? 40) / 2
+  const coords = computeEdgeCoordinates(sourcePos, targetPos, nodeHalfWidth, nodeHalfHeight, {
+    sourceStagger,
+    targetStagger,
+  })
   const colorStyle = getEdgeHealthColor(link.operStatus, { isSelected, isBlastRadius })
   const strokeWidth = getEdgeStrokeWidth(link.capacityGbps)
   const dashArray = getEdgeDashArray(link.utilizationPercent, link.isBackup)

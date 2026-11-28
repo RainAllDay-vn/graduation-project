@@ -1,6 +1,6 @@
 import type { DeviceSummary, LinkSummary } from '@/api/topology'
 
-export type KHopDistance = 1 | 2 | 3 | 'all'
+export type KHopDistance = 1 | 2 | 3
 export type KHopFilterMode = 'ghost' | 'prune'
 
 export interface EgoNetworkResult {
@@ -40,14 +40,14 @@ interface EdgeAdjacency {
  * @param focusInput - Single node ID, array of node IDs, or Set of node IDs with active beacons
  * @param nodes - List of all network devices
  * @param links - List of all inter-tier links
- * @param kHop - Distance threshold (1, 2, 3 hops, or 'all')
+ * @param kHop - Distance threshold (1, 2, or 3 hops; capped at 3)
  * @param filterMode - Visual presentation: 'ghost' (0.15 opacity) or 'prune' (hidden)
  */
 export function computeEgoNetwork(
   focusInput: string | string[] | Set<string> | null | undefined,
   nodes: DeviceSummary[],
   links: LinkSummary[],
-  kHop: KHopDistance = 'all',
+  kHop: KHopDistance = 3,
   filterMode: KHopFilterMode = 'ghost'
 ): EgoNetworkResult {
   const nodeDistances = new Map<string, number>()
@@ -67,8 +67,8 @@ export function computeEgoNetwork(
   }
   focusList = focusList.filter(Boolean)
 
-  // If no beacons are active or kHop is 'all', entire network is fully visible (no dimming)
-  if (focusList.length === 0 || kHop === 'all') {
+  // If no beacons are active, entire network is fully visible (no dimming)
+  if (focusList.length === 0) {
     nodes.forEach((n) => reachableNodeIds.add(n.id))
     links.forEach((l) => reachableLinkIds.add(l.linkId))
     focusList.forEach((id) => nodeDistances.set(id, 0))
@@ -85,7 +85,7 @@ export function computeEgoNetwork(
     }
   }
 
-  const maxHops = typeof kHop === 'number' ? kHop : Infinity
+  const maxHops = Math.min(Math.max(kHop, 1), 3)
 
   // 1. Build undirected adjacency graph
   const adjacency = new Map<string, EdgeAdjacency[]>()

@@ -44,6 +44,12 @@ export function evaluateCubicBezier(
   }
 }
 
+export interface EdgeCoordinateOptions {
+  /** Optional stagger index (0..2) along the curve to separate dense port labels */
+  sourceStagger?: number
+  targetStagger?: number
+}
+
 /**
  * Computes smooth cubic bezier curve coordinates between two nodes.
  * Anchors properly at top or bottom borders of node cards to prevent clipping.
@@ -53,10 +59,14 @@ export function computeEdgeCoordinates(
   source: { x: number; y: number },
   target: { x: number; y: number },
   _nodeHalfWidth = 38,
-  nodeHalfHeight = 20
+  nodeHalfHeight = 20,
+  options?: EdgeCoordinateOptions
 ): EdgeCoordinates {
+  void _nodeHalfWidth
   const dy = target.y - source.y
   const dx = target.x - source.x
+  const sourceStaggerShift = ((options?.sourceStagger ?? 0) % 3) * 0.06
+  const targetStaggerShift = ((options?.targetStagger ?? 0) % 3) * 0.06
 
   // Vertical tier crossing (e.g., Tier 1 -> Tier 2)
   if (Math.abs(dy) > 12) {
@@ -75,8 +85,9 @@ export function computeEdgeCoordinates(
       const p3 = { x: endX, y: endY }
 
       const dist = Math.hypot(endX - startX, endY - startY)
-      const tSource = dist > 0 ? Math.max(0.12, Math.min(0.28, 30 / dist)) : 0.16
-      const tTarget = 1 - tSource
+      const baseT = dist > 0 ? Math.max(0.12, Math.min(0.24, 28 / dist)) : 0.16
+      const tSource = Math.min(0.42, baseT + sourceStaggerShift)
+      const tTarget = Math.max(0.58, 1 - (baseT + targetStaggerShift))
       const sourceLabelPos = evaluateCubicBezier(p0, p1, p2, p3, tSource)
       const targetLabelPos = evaluateCubicBezier(p0, p1, p2, p3, tTarget)
 
@@ -96,8 +107,9 @@ export function computeEdgeCoordinates(
       const p3 = { x: endX, y: endY }
 
       const dist = Math.hypot(endX - startX, endY - startY)
-      const tSource = dist > 0 ? Math.max(0.12, Math.min(0.28, 30 / dist)) : 0.16
-      const tTarget = 1 - tSource
+      const baseT = dist > 0 ? Math.max(0.12, Math.min(0.24, 28 / dist)) : 0.16
+      const tSource = Math.min(0.42, baseT + sourceStaggerShift)
+      const tTarget = Math.max(0.58, 1 - (baseT + targetStaggerShift))
       const sourceLabelPos = evaluateCubicBezier(p0, p1, p2, p3, tSource)
       const targetLabelPos = evaluateCubicBezier(p0, p1, p2, p3, tTarget)
 

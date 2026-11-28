@@ -7,7 +7,7 @@ export interface KHopControlsProps {
   focusNodeId?: string | null
   /** List or Set of all active focused epicenter node IDs (Stylebook §3.5: multiple beacons) */
   focusNodeIds?: string[] | Set<string> | null
-  /** Active k-hop radius (1, 2, 3, or 'all') */
+  /** Active k-hop radius (1, 2, or 3) */
   kHop: KHopDistance
   /** Visual presentation mode: ghost opacity vs prune hide */
   filterMode?: KHopFilterMode
@@ -28,7 +28,7 @@ export interface KHopControlsProps {
 /**
  * Floating k-Hop Ego-Network Filter Toolbar (Stylebook §3.5 & Step 5.3)
  *
- * Provides NOC engineers with high-precision hop distance toggles (1-Hop, 2-Hop, 3-Hop, All)
+ * Provides NOC engineers with high-precision hop distance toggles (1-Hop, 2-Hop, 3-Hop)
  * and rendering mode (Ghost 0.15 opacity vs Prune isolate) centered around active beacon routers.
  */
 export const KHopControls: React.FC<KHopControlsProps> = ({
@@ -69,7 +69,6 @@ export const KHopControls: React.FC<KHopControlsProps> = ({
     { value: 1, label: '1-HOP' },
     { value: 2, label: '2-HOP' },
     { value: 3, label: '3-HOP' },
-    { value: 'all', label: isEn ? 'ALL' : 'TẤT CẢ' },
   ]
 
   return (
@@ -131,7 +130,7 @@ export const KHopControls: React.FC<KHopControlsProps> = ({
       </div>
 
       {/* Ghost vs Prune Mode Switch */}
-      {onFilterModeChange && kHop !== 'all' && (
+      {onFilterModeChange && (
         <>
           <div className="w-px h-4 bg-slate-200 dark:bg-slate-800 my-auto mx-0.5" />
           <button

@@ -248,23 +248,25 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
       })
     }
     // 2. BFS Ego-Network k-Hop Dimming (Stylebook §3.5: only active when at least one beacon exists)
-    if (activeKHop !== 'all' && egoNetwork.dimmedNodeIds.size > 0) {
+    if (egoNetwork.dimmedNodeIds.size > 0) {
       egoNetwork.dimmedNodeIds.forEach((id) => set.add(id))
     }
     return set
-  }, [explicitDimmedNodeIds, activeSelectedSite, nodes, activeKHop, egoNetwork.dimmedNodeIds])
+  }, [explicitDimmedNodeIds, activeSelectedSite, nodes, egoNetwork.dimmedNodeIds])
+
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
 
   // Derive dimmed links based on active site quick-focus & BFS Ego-Network (Stylebook §3.5)
   const effectiveDimmedLinkIds = useMemo(() => {
     const set = new Set(explicitDimmedLinkIds ?? [])
     // 1. Site Quick-Focus Dimming
     if (activeSelectedSite) {
+      const targetSite = activeSelectedSite.toUpperCase()
       links.forEach((l) => {
-        const sNode = nodes.find((n) => n.id === l.sourceDeviceId)
-        const tNode = nodes.find((n) => n.id === l.targetDeviceId)
+        const sNode = nodeById.get(l.sourceDeviceId)
+        const tNode = nodeById.get(l.targetDeviceId)
         const sSite = sNode?.site?.toUpperCase()
         const tSite = tNode?.site?.toUpperCase()
-        const targetSite = activeSelectedSite.toUpperCase()
         // If neither endpoint is in the selected site, dim the link
         if (sSite !== targetSite && tSite !== targetSite) {
           set.add(l.linkId)
@@ -272,11 +274,11 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
       })
     }
     // 2. BFS Ego-Network k-Hop Dimming (Stylebook §3.5)
-    if (activeKHop !== 'all' && egoNetwork.dimmedLinkIds.size > 0) {
+    if (egoNetwork.dimmedLinkIds.size > 0) {
       egoNetwork.dimmedLinkIds.forEach((id) => set.add(id))
     }
     return set
-  }, [explicitDimmedLinkIds, activeSelectedSite, links, nodes, activeKHop, egoNetwork.dimmedLinkIds])
+  }, [explicitDimmedLinkIds, activeSelectedSite, links, nodeById, egoNetwork.dimmedLinkIds])
 
   const layout = useMemo(
     () =>
@@ -292,9 +294,32 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
   const { dimensions, tierBounds, nodePositions } = layout
   const panZoomGroupRef = React.useRef<SVGGElement | null>(null)
 
-  // Step 5.1: Pan & Zoom Engine
+  const initialFocusPoint = useMemo(() => {
+    const focusId = centerNodeId || focusNodeId || focusedNodeIds?.[0]
+    if (!focusId) return null
+    const pos = nodePositions.get(focusId)
+    return pos ? { x: pos.x, y: pos.y } : null
+  }, [centerNodeId, focusNodeId, focusedNodeIds, nodePositions])
+
+  const edgeStaggerByLinkId = useMemo(() => {
+    const sourceCounts = new Map<string, number>()
+    const targetCounts = new Map<string, number>()
+    const staggers = new Map<string, { sourceStagger: number; targetStagger: number }>()
+
+    for (const link of links) {
+      const sCount = sourceCounts.get(link.sourceDeviceId) ?? 0
+      const tCount = targetCounts.get(link.targetDeviceId) ?? 0
+      staggers.set(link.linkId, { sourceStagger: sCount, targetStagger: tCount })
+      sourceCounts.set(link.sourceDeviceId, sCount + 1)
+      targetCounts.set(link.targetDeviceId, tCount + 1)
+    }
+    return staggers
+  }, [links])
+
+  // Step 5.1: Pan & Zoom Engine (1:1 viewport coordinate space)
   const {
     transform,
+    viewportSize,
     isPanning,
     isTransitioning,
     containerRef,
@@ -302,9 +327,11 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
     zoomIn,
     zoomOut,
     resetZoom,
+    resetToOneToOne,
     panToPoint,
     handleMouseDown,
     handleDoubleClick,
+    wasRecentlyPanned,
     canZoomIn,
     canZoomOut,
   } = usePanZoom({
@@ -315,6 +342,11 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
         ? { x: pan?.x ?? 0, y: pan?.y ?? 0, k: zoom ?? 1 }
         : undefined,
     dimensions,
+    viewportFallback:
+      width !== undefined || height !== undefined
+        ? { width: width ?? dimensions.width, height: height ?? dimensions.height }
+        : undefined,
+    initialFocusPoint,
     onTransformChange,
     disabled: disablePanZoom,
   })
@@ -377,6 +409,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
 
   // Single-click: Select link -> affects Inspector (Stylebook §5.4: Edge Inspector)
   const handleSelectLink = (link: LinkSummary) => {
+    if (wasRecentlyPanned()) return
     if (onSelectLink) {
       onSelectLink(link)
     } else {
@@ -440,19 +473,19 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
       data-testid="topology-canvas"
       data-lod={isLodFar ? 'far' : 'near'}
     >
-      {/* SVG Canvas Root */}
+      {/* SVG Canvas Root (1:1 CSS pixel coordinate space matching visible container) */}
       <svg
         ref={svgRef}
-        viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
+        viewBox={`0 0 ${viewportSize.width} ${viewportSize.height}`}
         className="w-full h-full block"
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label="Stratified Network Topology Canvas"
       >
-        {/* Transparent backdrop for receiving drag pan events anywhere on empty canvas */}
+        {/* Transparent backdrop for receiving drag pan events anywhere in viewport */}
         <rect
-          width={dimensions.width}
-          height={dimensions.height}
+          width={viewportSize.width}
+          height={viewportSize.height}
           fill="transparent"
           className="pointer-events-auto"
         />
@@ -460,22 +493,28 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
         {/* Pan & Zoom Transformed Container (Step 5.1 & Step 5.5) */}
         <g
           ref={panZoomGroupRef}
-          className="topology-pan-zoom-container"
+          className={cn(
+            'topology-pan-zoom-container',
+            (isPanning || isDraggingNode) && 'topology-interacting'
+          )}
           data-testid="topology-pan-zoom-container"
           transform={`translate(${transform.x}, ${transform.y}) scale(${transform.k})`}
           style={{
+            willChange: 'transform',
             transition: isTransitioning ? 'transform 240ms cubic-bezier(0, 0, 0.2, 1)' : 'none',
           }}
         >
           {/* Layer 1: Stratified Tier Bands (Guidelines & Dashed Enclosures) */}
           <TierBands
-          tierBounds={tierBounds}
-          dimensions={dimensions}
-          locale={locale}
-          showTierBands={showTierBands}
-          showCenterlines={showCenterlines}
-          showCounts={showCounts}
-        />
+            tierBounds={tierBounds}
+            dimensions={dimensions}
+            locale={locale}
+            showTierBands={showTierBands}
+            showCenterlines={showCenterlines}
+            showCounts={showCounts}
+            viewportTransform={transform}
+            viewportWidth={viewportSize.width}
+          />
 
         {/* Layer 2: Physical & Logical Inter-tier Links (Edges behind nodes) */}
         <g className="topology-edges-layer" data-testid="topology-edges-layer">
@@ -488,7 +527,6 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
             // Prune Mode filtering (Step 5.3)
             if (
               activeFilterMode === 'prune' &&
-              activeKHop !== 'all' &&
               egoNetwork.dimmedLinkIds.has(link.linkId)
             ) {
               return null
@@ -500,6 +538,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
             const isBlastRadius = blastRadiusLinkIds?.includes(link.linkId)
             const effectiveIncidentMode =
               isIncidentMode ?? Boolean(blastRadiusReport || (blastRadiusLinkIds && blastRadiusLinkIds.length > 0))
+            const stagger = edgeStaggerByLinkId.get(link.linkId)
 
             return (
               <TopologyEdge
@@ -507,6 +546,8 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
                 link={link}
                 sourcePos={sourcePos}
                 targetPos={targetPos}
+                sourceStagger={stagger?.sourceStagger}
+                targetStagger={stagger?.targetStagger}
                 isSelected={isSelected}
                 isHovered={isHovered}
                 isDimmed={isDimmed}
@@ -551,7 +592,6 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
               if (!activeFocusedNodeIds.has(pos.id)) return false
               if (
                 activeFilterMode === 'prune' &&
-                activeKHop !== 'all' &&
                 egoNetwork.dimmedNodeIds.has(pos.id)
               ) {
                 return false
@@ -575,7 +615,6 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
             // Prune Mode filtering (Step 5.3)
             if (
               activeFilterMode === 'prune' &&
-              activeKHop !== 'all' &&
               egoNetwork.dimmedNodeIds.has(pos.id)
             ) {
               return null
@@ -594,6 +633,8 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
                 node={pos.node}
                 x={pos.x}
                 y={pos.y}
+                width={pos.width}
+                height={pos.height}
                 isSelected={isSelected}
                 isFocused={isFocused}
                 renderBeacon={false} // Beacon rendered on dedicated Layer 3
@@ -649,6 +690,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
           onZoomIn={onZoomIn ?? zoomIn}
           onZoomOut={onZoomOut ?? zoomOut}
           onFit={onFit ?? resetZoom}
+          onResetOneToOne={zoom === undefined && pan === undefined ? resetToOneToOne : undefined}
           disableZoomIn={!canZoomIn}
           disableZoomOut={!canZoomOut}
           hasCustomPositions={hasCustomPositions}

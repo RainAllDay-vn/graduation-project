@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { BlastRadiusReport, DeviceSummary, LinkSummary } from '@/api/topology'
-import { getBlastRadius, getSubgraph, getTopology } from '@/api/topology'
+import { getBlastRadius, getTopology } from '@/api/topology'
 import {
   getIncidentById,
   updateIncidentStatus,
@@ -73,13 +73,12 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     : searchParams.get('focusNodeId')
 
   const kHopParam = searchParams.get('kHop')
-  const kHop = kHopParam
-    ? kHopParam === 'all'
-      ? undefined
-      : parseInt(kHopParam, 10)
+  const parsedKHop = kHopParam ? parseInt(kHopParam, 10) : NaN
+  const kHop = Number.isInteger(parsedKHop) && parsedKHop >= 1
+    ? (Math.min(parsedKHop, 3) as KHopDistance)
     : undefined
 
-  // 2. Fetch topology subgraph or hub-centered topology graph (starting points are mandatory server-side)
+  // 2. Fetch topology graph centered on focus node(s), incident epicenter, or default CORE layer
   const {
     data: remoteData,
     isLoading,
@@ -88,16 +87,16 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     refetch,
   } = useQuery({
     queryKey: ['topology', 'graph', focusNodeId, incidentId, kHop],
-    queryFn: () => {
-      if (focusNodeId || incidentId) {
-        return getSubgraph({
-          focusNodeId: focusNodeId || undefined,
-          incidentId: incidentId || undefined,
-          kHop,
-        })
-      }
-      return getTopology({ focusLayer: 'CORE' })
-    },
+    queryFn: () =>
+      getTopology(
+        focusNodeId || incidentId
+          ? {
+              focusNodeIds: focusNodeId ? [focusNodeId] : undefined,
+              incidentId: incidentId || undefined,
+              kHop,
+            }
+          : { focusLayer: 'CORE' }
+      ),
     enabled: !mockData,
     staleTime: 30000,
   })
@@ -389,10 +388,11 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
   }, [incidentId, incidentData?.primaryDeviceId, nodes])
   const [currentKHop, setCurrentKHop] = useState<KHopDistance>(() => {
     const p = searchParams.get('kHop')
-    if (p === '1' || p === '2' || p === '3') {
-      return parseInt(p, 10) as KHopDistance
+    const parsed = p ? parseInt(p, 10) : NaN
+    if (Number.isInteger(parsed) && parsed >= 1) {
+      return Math.min(parsed, 3) as KHopDistance
     }
-    return 'all'
+    return 3
   })
   const [currentFilterMode, setCurrentFilterMode] = useState<KHopFilterMode>('ghost')
 
@@ -408,7 +408,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
 
   const handleResetDisplaySettings = () => {
     setDisplaySettings(DEFAULT_DISPLAY_SETTINGS)
-    setCurrentKHop('all')
+    setCurrentKHop(3)
     setCurrentFilterMode('ghost')
   }
 

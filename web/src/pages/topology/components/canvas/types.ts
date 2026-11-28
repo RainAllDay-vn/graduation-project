@@ -17,6 +17,8 @@ export interface NodePosition {
   id: string
   x: number
   y: number
+  width: number
+  height: number
   tier: TierLevel
   node: DeviceSummary
 }

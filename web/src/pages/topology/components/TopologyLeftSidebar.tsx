@@ -72,7 +72,7 @@ export interface TopologyLeftSidebarProps {
   displaySettings?: DisplaySettings
   /** Callback fired when any display setting toggle is changed */
   onDisplaySettingChange?: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void
-  /** k-Hop radius distance (1, 2, 3, or 'all') */
+  /** k-Hop radius distance (1, 2, or 3) */
   kHop?: KHopDistance
   /** k-Hop filter mode ('ghost' or 'prune') */
   filterMode?: KHopFilterMode
@@ -124,7 +124,7 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
   onSelectDevice = () => {},
   displaySettings = DEFAULT_DISPLAY_SETTINGS,
   onDisplaySettingChange = () => {},
-  kHop = 'all',
+  kHop = 3,
   filterMode = 'ghost',
   onKHopChange,
   onFilterModeChange,

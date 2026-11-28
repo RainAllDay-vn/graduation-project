@@ -8,6 +8,8 @@ export interface ViewportControlsProps {
   onZoomOut?: () => void
   /** Callback fired when Fit (FIT) is clicked */
   onFit?: () => void
+  /** Callback fired when 1:1 (100% scale) is clicked */
+  onResetOneToOne?: () => void
   /** Callback fired when Reset Positions is clicked (Stylebook §3.3) */
   onResetPositions?: () => void
   /** Whether any node positions have been customized/dragged */
@@ -34,6 +36,7 @@ export const ViewportControls: React.FC<ViewportControlsProps> = ({
   onZoomIn,
   onZoomOut,
   onFit,
+  onResetOneToOne,
   onResetPositions,
   hasCustomPositions = false,
   zoom,
@@ -43,6 +46,7 @@ export const ViewportControls: React.FC<ViewportControlsProps> = ({
   style,
 }) => {
   const displayZoom = typeof zoom === 'number' ? Math.round(zoom * 100) : null
+  const isOneToOne = displayZoom === 100
 
   return (
     <div
@@ -127,6 +131,27 @@ export const ViewportControls: React.FC<ViewportControlsProps> = ({
       >
         FIT
       </button>
+
+      {/* 1:1 (100%) Inspection Scale Button */}
+      {onResetOneToOne && (
+        <button
+          type="button"
+          onClick={onResetOneToOne}
+          className={cn(
+            'px-2 h-7 flex items-center justify-center rounded',
+            'font-mono text-[10.5px] font-extrabold tracking-wider transition-colors outline-none',
+            'focus-visible:ring-1 focus-visible:ring-sky-400',
+            isOneToOne
+              ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10'
+              : 'text-slate-600 dark:text-[#94a3b8] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/60'
+          )}
+          title="Đưa về tỉ lệ đọc chuẩn 100% (1:1)"
+          aria-label="Đưa về tỉ lệ 100%"
+          data-testid="viewport-one-to-one"
+        >
+          1:1
+        </button>
+      )}
 
       {/* Reset Custom Node Positions Button (Stylebook §3.3) */}
       {hasCustomPositions && onResetPositions && (

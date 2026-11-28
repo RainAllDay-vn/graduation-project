@@ -1,12 +1,15 @@
 import React from 'react'
 import type { DeviceSummary } from '@/api/topology'
 import { cn } from '@/lib/utils'
+import { DEFAULT_NODE_HEIGHT, getNodeCardWidth } from './layoutEngine'
 import { getSiteColor } from './siteColors'
 
 export interface TopologyNodeProps {
   node: DeviceSummary
   x: number
   y: number
+  width?: number
+  height?: number
   isSelected?: boolean
   isFocused?: boolean
   isHovered?: boolean
@@ -30,6 +33,8 @@ export const TopologyNode: React.FC<TopologyNodeProps> = ({
   node,
   x,
   y,
+  width: explicitWidth,
+  height: explicitHeight,
   isSelected = false,
   isFocused = false,
   isHovered = false,
@@ -56,8 +61,8 @@ export const TopologyNode: React.FC<TopologyNodeProps> = ({
     node.layer === 'EXCHANGE' || (node.accessDeviceCount && node.accessDeviceCount > 0)
   const hasAccessError = (node.accessErrorCount ?? 0) > 0
 
-  const width = 76
-  const height = 40
+  const width = explicitWidth ?? getNodeCardWidth(node.id)
+  const height = explicitHeight ?? DEFAULT_NODE_HEIGHT
   const rx = 8
   const halfW = width / 2
   const halfH = height / 2

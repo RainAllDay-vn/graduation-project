@@ -60,6 +60,8 @@ export interface BlastRadiusReport {
 export interface GetTopologyParams {
   focusNodeIds?: string[]
   focusLayer?: DeviceLayer
+  incidentId?: string
+  /** k-hop radius (1–3; server caps at 3) */
   kHop?: number
   maxNodes?: number
   layer?: DeviceLayer
@@ -85,24 +87,11 @@ export interface DeviceDirectoryPage {
 }
 
 /**
- * Retrieve a bounded topology graph centered on forced starting points
- * (focusNodeIds or focusLayer). The server returns 400 if no starting
- * points are provided.
+ * Retrieve a bounded topology graph centered on starting points
+ * (incidentId, focusNodeIds, or focusLayer), or a random node when no filter is provided.
  */
-export async function getTopology(params: GetTopologyParams): Promise<TopologyGraph> {
+export async function getTopology(params?: GetTopologyParams): Promise<TopologyGraph> {
   const response = await apiClient.get<TopologyGraph>('/topology', { params })
-  return response.data
-}
-
-/**
- * Retrieve a focused subgraph (by focusNodeId or incidentId).
- */
-export async function getSubgraph(params?: {
-  focusNodeId?: string
-  incidentId?: string
-  kHop?: number
-}): Promise<TopologyGraph> {
-  const response = await apiClient.get<TopologyGraph>('/topology/subgraph', { params })
   return response.data
 }
 

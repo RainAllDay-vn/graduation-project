@@ -10,6 +10,8 @@ export interface TierBandsProps {
   showTierBands?: boolean
   showCenterlines?: boolean
   showCounts?: boolean
+  viewportTransform?: { x: number; y: number; k: number }
+  viewportWidth?: number
   className?: string
 }
 
@@ -20,10 +22,25 @@ export const TierBands: React.FC<TierBandsProps> = ({
   showTierBands = true,
   showCenterlines = true,
   showCounts = true,
+  viewportTransform,
+  viewportWidth,
   className,
 }) => {
   const marginX = 16
   const bandWidth = Math.max(100, dimensions.width - marginX * 2)
+  const k = viewportTransform?.k && viewportTransform.k > 0 ? viewportTransform.k : 1
+  const tx = viewportTransform?.x ?? 0
+
+  const minTitleX = marginX + 16
+  const maxTitleX = Math.max(minTitleX, marginX + bandWidth - 260)
+  const leftEdgeWorldX = viewportTransform ? (16 - tx) / k : minTitleX
+  const titleX = Math.max(minTitleX, Math.min(maxTitleX, leftEdgeWorldX))
+
+  const maxCountX = marginX + bandWidth - 16
+  const minCountX = Math.min(maxCountX, marginX + 280)
+  const rightEdgeWorldX =
+    viewportTransform && viewportWidth ? (viewportWidth - 16 - tx) / k : maxCountX
+  const countX = Math.max(minCountX, Math.min(maxCountX, rightEdgeWorldX))
 
   if (!showTierBands && !showCenterlines && !showCounts) {
     return null
@@ -68,7 +85,7 @@ export const TierBands: React.FC<TierBandsProps> = ({
             {/* Monospace uppercase Tier title */}
             {showTierBands && (
               <text
-                x={marginX + 16}
+                x={titleX}
                 y={tier.y + 22}
                 fill={tierColor}
                 className="font-mono text-[10px] font-extrabold tracking-[0.14em] uppercase"
@@ -81,7 +98,7 @@ export const TierBands: React.FC<TierBandsProps> = ({
             {/* Node count indicator */}
             {showCounts && (
               <text
-                x={marginX + bandWidth - 16}
+                x={countX}
                 y={tier.y + 22}
                 textAnchor="end"
                 className="font-mono text-[9.5px] font-semibold fill-slate-400 dark:fill-slate-500 tracking-wider uppercase"

@@ -14,7 +14,7 @@ function createStoryQueryClient() {
       },
     },
   })
-  qc.setQueryData(['topology', 'subgraph', undefined, undefined, 2], {
+  qc.setQueryData(['topology', 'graph', undefined, undefined, undefined], {
     nodes: sampleNodes,
     links: sampleLinks,
   })
