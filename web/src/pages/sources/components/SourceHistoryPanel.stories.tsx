@@ -111,10 +111,34 @@ export const FailedSync: Story = {
   },
 }
 
+const MOCK_NETFLOW_HISTORY: SyncRunSummary[] = [
+  {
+    id: 'SYNC-MQ-01',
+    triggerType: 'STREAM',
+    status: 'SUCCESS',
+    recordsFetched: 10,
+    recordsFailed: 0,
+    startedAt: new Date(Date.now() - 5 * 1000).toISOString(),
+  },
+  {
+    id: 'SYNC-MQ-02',
+    triggerType: 'STREAM',
+    status: 'SUCCESS',
+    recordsFetched: 4,
+    recordsFailed: 0,
+    startedAt: new Date(Date.now() - 10 * 1000).toISOString(),
+  },
+]
+
 export const MessageQueue: Story = {
   args: {
     source: MOCK_NETFLOW,
-    history: [],
+    history: MOCK_NETFLOW_HISTORY,
+    isLiveConnected: true,
+    page: 0,
+    totalPages: 2,
+    totalElements: 18,
+    onPageChange: () => {},
     locale: 'vi',
   },
 }

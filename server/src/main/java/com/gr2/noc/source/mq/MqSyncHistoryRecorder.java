@@ -103,17 +103,19 @@ public class MqSyncHistoryRecorder {
 
         pendingWindows.compute(sourceId, (id, existing) -> {
             MutableWindow window = existing != null ? existing : new MutableWindow(now);
+            window.messageCount++;
             if (result.success()) {
-                window.recordsFetched++;
+                window.recordsFetched += Math.max(1L, result.recordsIngested());
+                window.recordsFailed += Math.max(0, result.recordsFailed());
             } else {
-                window.recordsFailed++;
+                window.recordsFailed += Math.max(1, result.recordsFailed());
                 if (result.message() != null && !result.message().isBlank()) {
                     window.lastErrorMessage = result.message();
                 }
             }
             window.lastEventAt = now;
 
-            if (window.totalCount() >= maxBatchSize) {
+            if (window.messageCount >= maxBatchSize) {
                 readyToFlush.set(window.toSnapshot());
                 return null;
             }
@@ -236,6 +238,7 @@ public class MqSyncHistoryRecorder {
     private static final class MutableWindow {
         private final Instant startedAt;
         private Instant lastEventAt;
+        private int messageCount;
         private long recordsFetched;
         private int recordsFailed;
         private String lastErrorMessage;
@@ -246,7 +249,7 @@ public class MqSyncHistoryRecorder {
         }
 
         private long totalCount() {
-            return recordsFetched + recordsFailed;
+            return messageCount;
         }
 
         private WindowSnapshot toSnapshot() {

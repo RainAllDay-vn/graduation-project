@@ -31,10 +31,10 @@ class SourceDataInitializerIntegrationTest {
     private SourceSyncRecordRepository syncRecordRepository;
 
     @Test
-    @DisplayName("Should seed only the mock REST data source with API key auth when dev profile is active")
+    @DisplayName("Should seed mock REST and MQ data sources when dev profile is active")
     void shouldSeedSourcesWhenDevProfileActive() {
         List<ExternalSource> sources = sourceRepository.findAllByOrderByCreatedAtAsc();
-        assertThat(sources).hasSize(1);
+        assertThat(sources).hasSize(2);
 
         ExternalSource mockSource = sourceRepository.findById("DS-MOCK-01").orElseThrow();
         assertThat(mockSource.getName()).isEqualTo("Mock FastAPI Source");
@@ -46,6 +46,15 @@ class SourceDataInitializerIntegrationTest {
         assertThat(mockSource.getAuthToken()).isEqualTo("noc-mock-dev-key");
         assertThat(mockSource.getLastSyncAt()).isNull();
 
+        ExternalSource mockMqSource = sourceRepository.findById("DS-MOCK-MQ-01").orElseThrow();
+        assertThat(mockMqSource.getName()).isEqualTo("Mock RabbitMQ Source");
+        assertThat(mockMqSource.getType()).isEqualTo(SourceType.MQ);
+        assertThat(mockMqSource.getBrokerAddress()).isEqualTo("localhost:5672");
+        assertThat(mockMqSource.getTopic()).isEqualTo("mock.mq.events");
+        assertThat(mockMqSource.getStatus()).isEqualTo(SourceStatus.PENDING_FIRST_SYNC);
+        assertThat(mockMqSource.getAuthType()).isEqualTo(SourceAuthType.NONE);
+
         assertThat(syncRecordRepository.findBySourceIdOrderByStartedAtDesc(mockSource.getId())).isEmpty();
+        assertThat(syncRecordRepository.findBySourceIdOrderByStartedAtDesc(mockMqSource.getId())).isEmpty();
     }
 }

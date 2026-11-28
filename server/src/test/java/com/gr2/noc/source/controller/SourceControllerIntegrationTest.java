@@ -121,13 +121,20 @@ class SourceControllerIntegrationTest {
         @Test
         @DisplayName("Should filter sources by free-text query")
         void shouldFilterByQuery() throws Exception {
-            mockMvc.perform(get("/api/sources").param("q", "Mock"))
+            mockMvc.perform(get("/api/sources").param("q", "FastAPI"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
                     .andExpect(jsonPath("$[0].id", is("DS-MOCK-01")))
                     .andExpect(jsonPath("$[0].type", is("REST")))
                     .andExpect(jsonPath("$[0].pollIntervalSeconds", is(5)))
                     .andExpect(jsonPath("$[0].status", is("PENDING_FIRST_SYNC")));
+
+            mockMvc.perform(get("/api/sources").param("q", "RabbitMQ"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].id", is("DS-MOCK-MQ-01")))
+                    .andExpect(jsonPath("$[0].type", is("MQ")))
+                    .andExpect(jsonPath("$[0].topic", is("mock.mq.events")));
         }
 
         @Test

@@ -216,9 +216,7 @@ export default function SourcesPage() {
   }, [paramId, selectedId, setSearchParams])
 
   // 2. Fetch Selected Source Details
-  const activeSourceSummary = sources.find((s) => s.id === selectedId)
-  const isRestSource = activeSourceSummary?.type === 'REST'
-  const isLiveConnected = !!selectedId && isRestSource && liveSourceId === selectedId
+  const isLiveConnected = !!selectedId && liveSourceId === selectedId
   const testResult =
     selectedId && testResultState?.sourceId === selectedId ? testResultState.result : null
 
@@ -229,17 +227,17 @@ export default function SourcesPage() {
     refetchInterval: isLiveConnected ? 30000 : 5000,
   })
 
-  // 3. Fetch Paged Sync History + Subscribe to Real-Time SSE for REST sources
+  // 3. Fetch Paged Sync History + Subscribe to Real-Time SSE (REST & MQ streams)
   const { data: syncHistoryPage, isLoading: isLoadingHistory } = useQuery({
     queryKey: ['sourceHistory', selectedId, historyPage],
     queryFn: () => getSyncHistory(selectedId!, { page: historyPage, size: HISTORY_PAGE_SIZE }),
-    enabled: !!selectedId && isRestSource,
+    enabled: !!selectedId,
     placeholderData: keepPreviousData,
     refetchInterval: isLiveConnected ? false : 5000,
   })
 
   useEffect(() => {
-    if (!selectedId || !isRestSource) {
+    if (!selectedId) {
       return
     }
     return subscribeSyncHistory(selectedId, {
@@ -282,7 +280,7 @@ export default function SourcesPage() {
         queryClient.invalidateQueries({ queryKey: ['source', selectedId] })
       },
     })
-  }, [selectedId, isRestSource, queryClient])
+  }, [selectedId, queryClient])
 
   const syncHistory = syncHistoryPage?.content ?? []
   const historyTotalPages = syncHistoryPage?.totalPages ?? 0
