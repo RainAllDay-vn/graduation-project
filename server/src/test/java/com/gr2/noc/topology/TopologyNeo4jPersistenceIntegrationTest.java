@@ -75,20 +75,6 @@ class TopologyNeo4jPersistenceIntegrationTest {
     private Driver driver;
 
     @Test
-    @DisplayName("Dev seed initializer persists devices and links into Neo4j")
-    void shouldSeedTopologyIntoNeo4j() {
-        List<Record> nodes = query("MATCH (d:NetworkDevice) RETURN d.id AS id");
-        assertThat(nodes).extracting(r -> r.get("id").asString())
-                .contains("SW-HN-02", "CORE-01", "CORE-02");
-
-        List<Record> links = query(
-                "MATCH (s:NetworkDevice)-[r:CONNECTED_TO]->(t:NetworkDevice) " +
-                "RETURN s.id AS source, t.id AS target, r.link_id AS linkId, r.oper_status AS operStatus");
-        assertThat(links).extracting(r -> r.get("linkId").asString())
-                .contains("LINK-SW-HN-02-CORE-02");
-    }
-
-    @Test
     @DisplayName("Created device is written to Neo4j, not only kept in memory")
     void shouldPersistCreatedDevice() {
         topologyService.createDevice(CreateDeviceRequest.builder()

@@ -100,7 +100,7 @@ class SourceControllerIntegrationTest {
         @WithAnonymousUser
         @DisplayName("Anonymous user should not subscribe to sync history stream")
         void shouldRejectAnonymousStream() throws Exception {
-            mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history/stream"))
+            mockMvc.perform(get("/api/sources/DS-ANON-CHECK/sync-history/stream"))
                     .andExpect(status().isUnauthorized());
         }
     }
@@ -110,31 +110,43 @@ class SourceControllerIntegrationTest {
     class GetSourcesTests {
 
         @Test
-        @DisplayName("Should list the seeded mock data source")
-        void shouldListSeededSources() throws Exception {
+        @DisplayName("Should list created data sources")
+        void shouldListCreatedSources() throws Exception {
+            String restId = createSource(restPayload(uniqueName("List Source"), "https://list.example.com/events"));
+
             mockMvc.perform(get("/api/sources"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(1))))
-                    .andExpect(jsonPath("$[0].id", is("DS-MOCK-01")));
+                    .andExpect(jsonPath("$[*].id", hasItem(restId)));
         }
 
         @Test
         @DisplayName("Should filter sources by free-text query")
         void shouldFilterByQuery() throws Exception {
-            mockMvc.perform(get("/api/sources").param("q", "FastAPI"))
+            String restName = uniqueName("QueryREST");
+            String restId = createSource("""
+                    {"name":"%s","type":"REST","endpointUrl":"https://query-rest.example.com/events","pollIntervalSeconds":5}
+                    """.formatted(restName));
+
+            String mqName = uniqueName("QueryMQ");
+            String mqId = createSource("""
+                    {"name":"%s","type":"MQ","brokerAddress":"localhost:5672","topic":"query.mq.events","consumerGroup":"query-group"}
+                    """.formatted(mqName));
+
+            mockMvc.perform(get("/api/sources").param("q", restName))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
-                    .andExpect(jsonPath("$[0].id", is("DS-MOCK-01")))
+                    .andExpect(jsonPath("$[0].id", is(restId)))
                     .andExpect(jsonPath("$[0].type", is("REST")))
                     .andExpect(jsonPath("$[0].pollIntervalSeconds", is(5)))
                     .andExpect(jsonPath("$[0].status", is("PENDING_FIRST_SYNC")));
 
-            mockMvc.perform(get("/api/sources").param("q", "RabbitMQ"))
+            mockMvc.perform(get("/api/sources").param("q", mqName))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$", hasSize(1)))
-                    .andExpect(jsonPath("$[0].id", is("DS-MOCK-MQ-01")))
+                    .andExpect(jsonPath("$[0].id", is(mqId)))
                     .andExpect(jsonPath("$[0].type", is("MQ")))
-                    .andExpect(jsonPath("$[0].topic", is("mock.mq.events")));
+                    .andExpect(jsonPath("$[0].topic", is("query.mq.events")));
         }
 
         @Test
@@ -175,12 +187,18 @@ class SourceControllerIntegrationTest {
     class GetSourceByIdTests {
 
         @Test
-        @DisplayName("Should return full configuration for seeded mock source")
+        @DisplayName("Should return full configuration with masked API key")
         void shouldReturnDetailsWithMaskedApiKey() throws Exception {
-            mockMvc.perform(get("/api/sources/DS-MOCK-01"))
+            String name = uniqueName("API Key Source");
+            String id = createSource("""
+                    {"name":"%s","type":"REST","endpointUrl":"https://api-key.example.com/events",
+                     "pollIntervalSeconds":5,"authType":"API_KEY","authToken":"noc-test-dev-key"}
+                    """.formatted(name));
+
+            mockMvc.perform(get("/api/sources/" + id))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.name", is("Mock FastAPI Source")))
-                    .andExpect(jsonPath("$.endpointUrl", is("http://localhost:8001/events")))
+                    .andExpect(jsonPath("$.name", is(name)))
+                    .andExpect(jsonPath("$.endpointUrl", is("https://api-key.example.com/events")))
                     .andExpect(jsonPath("$.pollIntervalSeconds", is(5)))
                     .andExpect(jsonPath("$.authType", is("API_KEY")))
                     .andExpect(jsonPath("$.authTokenMasked", is("••••-key")))
@@ -403,7 +421,8 @@ class SourceControllerIntegrationTest {
         @Test
         @DisplayName("Should resync a REST source from scratch and activate it")
         void shouldResyncRestSource() throws Exception {
-            MvcResult result = mockMvc.perform(post("/api/sources/DS-MOCK-01/resync"))
+            String id = createSource(restPayload(uniqueName("Resync REST"), "https://resync.example.com/events"));
+            MvcResult result = mockMvc.perform(post("/api/sources/" + id + "/resync"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status", is("SUCCESS")))
                     .andExpect(jsonPath("$.triggerType", is("MANUAL")))
@@ -413,13 +432,13 @@ class SourceControllerIntegrationTest {
                     .andReturn();
             String runId = JsonPath.read(result.getResponse().getContentAsString(), "$.id");
 
-            mockMvc.perform(get("/api/sources/DS-MOCK-01"))
+            mockMvc.perform(get("/api/sources/" + id))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status", is("ACTIVE")))
                     .andExpect(jsonPath("$.lastSyncStatus", is("SUCCESS")))
                     .andExpect(jsonPath("$.retryAttempts", is(0)));
 
-            mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history"))
+            mockMvc.perform(get("/api/sources/" + id + "/sync-history"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.page", is(0)))
                     .andExpect(jsonPath("$.size", is(10)))
@@ -474,11 +493,12 @@ class SourceControllerIntegrationTest {
         @Test
         @DisplayName("Should return paginated sync history with latest update first")
         void shouldReturnHistoryPagedLatestUpdateFirst() throws Exception {
+            String sourceId = createSource(restPayload(uniqueName("Hist Source"), "https://history.example.com/events"));
             Instant base = Instant.now().truncatedTo(ChronoUnit.SECONDS);
             // Older started run that finished/updated most recently must come first
             syncRecordRepository.saveAndFlush(SourceSyncRecord.builder()
                     .id("SYNC-IT-01")
-                    .sourceId("DS-MOCK-01")
+                    .sourceId(sourceId)
                     .triggerType(SyncTriggerType.MANUAL)
                     .status(SyncStatus.SUCCESS)
                     .recordsFetched(10)
@@ -488,7 +508,7 @@ class SourceControllerIntegrationTest {
                     .build());
             syncRecordRepository.saveAndFlush(SourceSyncRecord.builder()
                     .id("SYNC-IT-02")
-                    .sourceId("DS-MOCK-01")
+                    .sourceId(sourceId)
                     .triggerType(SyncTriggerType.SCHEDULED)
                     .status(SyncStatus.SUCCESS)
                     .recordsFetched(5)
@@ -498,7 +518,7 @@ class SourceControllerIntegrationTest {
                     .build());
             syncRecordRepository.saveAndFlush(SourceSyncRecord.builder()
                     .id("SYNC-IT-03")
-                    .sourceId("DS-MOCK-01")
+                    .sourceId(sourceId)
                     .triggerType(SyncTriggerType.SCHEDULED)
                     .status(SyncStatus.FAILED)
                     .message("timeout")
@@ -507,7 +527,7 @@ class SourceControllerIntegrationTest {
                     .updatedAt(base.minusSeconds(60))
                     .build());
 
-            mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history")
+            mockMvc.perform(get("/api/sources/" + sourceId + "/sync-history")
                             .param("page", "0")
                             .param("size", "2"))
                     .andExpect(status().isOk())
@@ -520,7 +540,7 @@ class SourceControllerIntegrationTest {
                     .andExpect(jsonPath("$.content[0].triggerType", is("MANUAL")))
                     .andExpect(jsonPath("$.content[1].id", is("SYNC-IT-02")));
 
-            mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history")
+            mockMvc.perform(get("/api/sources/" + sourceId + "/sync-history")
                             .param("page", "1")
                             .param("size", "2"))
                     .andExpect(status().isOk())
@@ -531,7 +551,7 @@ class SourceControllerIntegrationTest {
                     .andExpect(jsonPath("$.content", hasSize(1)))
                     .andExpect(jsonPath("$.content[0].id", is("SYNC-IT-03")));
 
-            mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history")
+            mockMvc.perform(get("/api/sources/" + sourceId + "/sync-history")
                             .param("page", "5")
                             .param("size", "2"))
                     .andExpect(status().isOk())
@@ -571,17 +591,18 @@ class SourceControllerIntegrationTest {
         @Test
         @DisplayName("Should open SSE stream with connected event for valid source")
         void shouldOpenSseStream() throws Exception {
-            MvcResult streamResult = mockMvc.perform(get("/api/sources/DS-MOCK-01/sync-history/stream"))
+            String sourceId = createSource(restPayload(uniqueName("SSE Source"), "https://sse.example.com/events"));
+            MvcResult streamResult = mockMvc.perform(get("/api/sources/" + sourceId + "/sync-history/stream"))
                     .andExpect(request().asyncStarted())
                     .andReturn();
 
-            syncHistoryStreamService.closeEmitters("DS-MOCK-01");
+            syncHistoryStreamService.closeEmitters(sourceId);
 
             mockMvc.perform(asyncDispatch(streamResult))
                     .andExpect(status().isOk())
                     .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
                     .andExpect(content().string(containsString("event:connected")))
-                    .andExpect(content().string(containsString("\"sourceId\":\"DS-MOCK-01\"")));
+                    .andExpect(content().string(containsString("\"sourceId\":\"" + sourceId + "\"")));
         }
     }
 

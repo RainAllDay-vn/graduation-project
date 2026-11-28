@@ -122,15 +122,3 @@ Updates service lifecycle status.
 #### `service.dependency`
 Replaces all `DEPENDS_ON` edges for an existing `NetworkService` (pass `[]` to clear).
 - **Required:** `id` (or `serviceId`), `dependentDeviceIds` (string array; every device ID must exist)
-
----
-
-## 4. Local Dev Mock Sources
-
-- **REST Mock (`mock-source`):** `http://localhost:8001/events` (`GET /health`, `X-API-Key: noc-mock-dev-key`), seeded in `dev` as `DS-MOCK-01` (`pollIntervalSeconds: 5`).
-- **RabbitMQ Mock (`mock-mq-source`):** Publishes every 5s to `noc.sources` on routing key `mock.mq.events` (`CORE-02`, `EDGE-MQ-01`, `LINK-MOCK-MQ-CORE-02`, `SVC-MOCK-MQ-01`).
-
-Quick REST probe:
-```bash
-curl -H "X-API-Key: noc-mock-dev-key" "http://localhost:8001/events"
-```
