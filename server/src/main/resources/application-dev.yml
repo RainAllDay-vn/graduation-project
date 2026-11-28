@@ -2,13 +2,13 @@
 spring:
   ai:
     model:
-      embedding: none
+      embedding: ${AI_EMBEDDING_PROVIDER:gemini}
     vectorstore:
-      type: none
+      type: ${AI_VECTORSTORE_TYPE:pgvector}
 
 app:
   rag:
-    indexing-enabled: false
+    indexing-enabled: ${RAG_INDEXING_ENABLED:true}
   sources:
     sync:
       simulated: false

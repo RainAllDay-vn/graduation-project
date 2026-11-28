@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: noc-server
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:./server/.env[.properties]
   profiles:
     default: dev
 
@@ -100,6 +104,11 @@ app:
     max-auto-retries: 5
   rag:
     indexing-enabled: true
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      base-url: https://generativelanguage.googleapis.com
+      model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+      dimensions: 1536
     retrieval:
       top-k: 3
       min-similarity-score: 0.70

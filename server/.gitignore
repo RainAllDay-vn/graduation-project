@@ -34,3 +34,10 @@ out/
 .vscode/
 bin/
 data/
+
+### Local Env & Secrets ###
+.env
+.env.*
+!.env.example
+src/main/resources/application-local.yml
+src/main/resources/application-local.properties

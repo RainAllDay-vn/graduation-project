@@ -21,3 +21,8 @@ Thumbs.db
 
 # Playwright
 .playwright-mcp/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
