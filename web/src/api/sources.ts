@@ -4,7 +4,7 @@ export type SourceType = 'REST' | 'MQ'
 export type SourceStatus = 'PENDING_FIRST_SYNC' | 'ACTIVE' | 'ERROR'
 export type SourceAuthType = 'NONE' | 'BEARER_TOKEN' | 'API_KEY'
 export type SyncStatus = 'RUNNING' | 'SUCCESS' | 'FAILED'
-export type SyncTriggerType = 'SCHEDULED' | 'MANUAL' | 'RETRY'
+export type SyncTriggerType = 'SCHEDULED' | 'MANUAL' | 'RETRY' | 'STREAM'
 
 export interface FieldMappingDto {
   sourceField: string

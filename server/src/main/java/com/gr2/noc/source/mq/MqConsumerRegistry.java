@@ -38,6 +38,7 @@ public class MqConsumerRegistry {
 
     private final ExternalSourceRepository sourceRepository;
     private final SourceIngestionService ingestionService;
+    private final MqSyncHistoryRecorder syncHistoryRecorder;
     private final ConnectionFactory connectionFactory;
     private final AmqpAdmin amqpAdmin;
 
@@ -106,6 +107,7 @@ public class MqConsumerRegistry {
     }
 
     private void stopContainer(String sourceId, RunningContainer running) {
+        syncHistoryRecorder.flushSource(sourceId);
         try {
             running.container().stop();
             amqpAdmin.deleteQueue(QUEUE_PREFIX + sourceId);
@@ -119,6 +121,7 @@ public class MqConsumerRegistry {
         String raw = new String(message.getBody(), StandardCharsets.UTF_8);
         IngestResult result = ingestionService.ingest(raw);
         recordOutcome(sourceId, result);
+        syncHistoryRecorder.record(sourceId, result);
     }
 
     private void recordOutcome(String sourceId, IngestResult result) {

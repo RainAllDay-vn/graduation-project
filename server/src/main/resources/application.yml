@@ -102,6 +102,10 @@ app:
       enabled: false
       scan-interval-ms: 1000
     max-auto-retries: 5
+    mq-history:
+      enabled: true
+      flush-interval-ms: 5000
+      max-batch-size: 50
   rag:
     indexing-enabled: true
     gemini:
