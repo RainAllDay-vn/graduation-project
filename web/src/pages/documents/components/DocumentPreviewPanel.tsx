@@ -82,7 +82,7 @@ export function DocumentPreviewPanel({
         <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
           <div>
             {/* Title & Status Chip */}
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col items-start gap-2">
               <h2 className="text-[15px] sm:text-[16px] font-extrabold text-[#0f172a] dark:text-[#f8fafc] leading-snug">
                 {doc.title}
               </h2>
@@ -94,7 +94,7 @@ export function DocumentPreviewPanel({
                 )
                 return (
                   <span
-                    className={`font-mono text-[9.5px] font-extrabold tracking-[0.07em] rounded px-2 py-0.5 shrink-0 ${chip.className}`}
+                    className={`inline-block font-mono text-[9.5px] font-extrabold tracking-[0.07em] rounded px-2 py-0.5 max-w-full break-words ${chip.className}`}
                   >
                     {chip.label}
                   </span>
