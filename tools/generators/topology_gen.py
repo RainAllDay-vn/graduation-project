@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -117,7 +118,7 @@ def _add_link(
     utilization_percent: float = 35.0,
     is_backup: bool = False,
 ) -> LinkSpec | None:
-    if src.id == tgt.id or (src.id, tgt.id) in seen_pairs:
+    if src.id == tgt.id or (src.id, tgt.id) in seen_pairs or (tgt.id, src.id) in seen_pairs:
         return None
     seen_pairs.add((src.id, tgt.id))
     src_idx = port_counter.get(src.id, 0)
@@ -256,16 +257,33 @@ def generate_topology(
         "ACCESS": "ACC",
     }
 
+    region_layer_counts: dict[tuple[str, str], int] = {}
+    site_layer_counts: dict[tuple[str, str], int] = {}
+    for existing in devices:
+        rkey = (existing.layer, existing.region)
+        region_layer_counts[rkey] = region_layer_counts.get(rkey, 0) + 1
+        skey = (existing.layer, existing.site)
+        site_layer_counts[skey] = site_layer_counts.get(skey, 0) + 1
+
+    sites_n = max(1, profile.sites_per_region)
     for layer, target, ip_prefix in layer_targets:
         seq = len(by_layer[layer]) + 1
         while len(by_layer[layer]) < target:
-            reg = REGIONS[(seq - 1) % len(REGIONS)]
+            reg = min(
+                REGIONS,
+                key=lambda r: (region_layer_counts.get((layer, r["name"]), 0), REGIONS.index(r)),
+            )
             code = reg["code"]
+            key = (layer, reg["name"])
+            region_layer_counts[key] = region_layer_counts.get(key, 0) + 1
+
             dev_id = f"{layer_prefix[layer]}-{code}-{seq:03d}"
             while dev_id in device_map:
                 seq += 1
                 dev_id = f"{layer_prefix[layer]}-{code}-{seq:03d}"
-            site = f"{reg['site_prefix']}-{1 + (seq % 4):02d}"
+            candidate_sites = [f"{reg['site_prefix']}-{i + 1:02d}" for i in range(sites_n)]
+            site = min(candidate_sites, key=lambda s: (site_layer_counts.get((layer, s), 0), s))
+            site_layer_counts[(layer, site)] = site_layer_counts.get((layer, site), 0) + 1
             ip_addr = f"{ip_prefix}.{(seq // 250) + 1}.{(seq % 250) + 1}"
             model = rng.choice(MODELS_BY_LAYER[layer])
             human_layer = layer.title()
@@ -348,74 +366,91 @@ def generate_topology(
                     utilization_percent=round(rng.uniform(25.0, 68.0), 1),
                 )
 
-    # Ensure PEER -> IGW, IGW -> CORE, and CORE ring redundancy regardless of backbone mode
+    # Ensure PEER -> IGW -> CORE -> CORE cross-site / cross-region backbone connectivity
     peers, igws, cores = by_layer["PEER"], by_layer["IGW"], by_layer["CORE"]
     for i, peer in enumerate(peers):
         next_peer = peers[(i + 1) % len(peers)]
         mk_link(f"LINK-{peer.id}-{next_peer.id}", peer, next_peer, link_type="LOGICAL_IP", capacity_gbps=200, rx_power_dbm=None, tx_power_dbm=None, utilization_percent=round(rng.uniform(25, 55), 1))
         for j in range(2):
             igw = igws[(i + j) % len(igws)]
-            mk_link(f"LINK-{igw.id}-{peer.id}", igw, peer, link_type="LOGICAL_IP", capacity_gbps=100, rx_power_dbm=round(rng.uniform(-13, -9), 1), tx_power_dbm=round(rng.uniform(1.0, 2.4), 1), utilization_percent=round(rng.uniform(30, 65), 1), is_backup=(j == 1))
+            mk_link(f"LINK-{peer.id}-{igw.id}", peer, igw, link_type="LOGICAL_IP", capacity_gbps=100, rx_power_dbm=round(rng.uniform(-13, -9), 1), tx_power_dbm=round(rng.uniform(1.0, 2.4), 1), utilization_percent=round(rng.uniform(30, 65), 1), is_backup=(j == 1))
 
     for i, igw in enumerate(igws):
-        for j in range(2):
-            core = cores[(i * 2 + j) % len(cores)]
-            mk_link(f"LINK-{core.id}-{igw.id}", core, igw, capacity_gbps=100, rx_power_dbm=round(rng.uniform(-14.5, -10.0), 1), tx_power_dbm=round(rng.uniform(1.0, 2.2), 1), utilization_percent=round(rng.uniform(35, 72), 1), is_backup=(j == 1))
+        reg_cores = [d for d in cores if d.region == igw.region] or cores
+        c1 = reg_cores[i % len(reg_cores)]
+        cross_cores = [d for d in cores if d.site != igw.site] or cores
+        c2 = cross_cores[(i * 2 + 1) % len(cross_cores)]
+        for j, core in enumerate((c1, c2)):
+            mk_link(f"LINK-{igw.id}-{core.id}", igw, core, capacity_gbps=100, rx_power_dbm=round(rng.uniform(-14.5, -10.0), 1), tx_power_dbm=round(rng.uniform(1.0, 2.2), 1), utilization_percent=round(rng.uniform(35, 72), 1), is_backup=(j == 1))
 
     for i, core in enumerate(cores):
+        # Cross-site ring + cross-region core mesh
         nxt = cores[(i + 1) % len(cores)]
         cross = cores[(i + max(2, len(cores) // 4)) % len(cores)]
         for idx, partner in enumerate((nxt, cross)):
             mk_link(f"LINK-{core.id}-{partner.id}", core, partner, capacity_gbps=200, rx_power_dbm=round(rng.uniform(-15.0, -10.0), 1), tx_power_dbm=round(rng.uniform(1.0, 2.4), 1), utilization_percent=round(rng.uniform(28, 70), 1), is_backup=(idx == 1))
 
-    # Helper to pick regional candidates with fallback
     def regional_candidates(layer: str, region: str) -> list[DeviceSpec]:
         same_reg = [d for d in by_layer[layer] if d.region == region]
-        return same_reg if len(same_reg) >= 2 else by_layer[layer]
+        return same_reg if same_reg else by_layer[layer]
 
-    # Dual-home AGGREGATION -> 2 CORE routers
-    for i, agg in enumerate(by_layer["AGGREGATION"]):
-        pool = regional_candidates("CORE", agg.region)
-        c1 = pool[i % len(pool)]
-        c2 = pool[(i + 1) % len(pool)]
-        for idx, core in enumerate((c1, c2)):
+    def pick_dual_homed_uplinks(layer: str, child: DeviceSpec) -> tuple[DeviceSpec, DeviceSpec | None]:
+        """Pick primary uplink in the same site (fallback region) and backup in a partner site in the same region."""
+        same_site = [d for d in by_layer[layer] if d.site == child.site and d.id != child.id]
+        same_reg = [d for d in regional_candidates(layer, child.region) if d.id != child.id]
+        other_site_same_reg = [d for d in same_reg if d.site != child.site]
+
+        primary_pool = same_site if same_site else same_reg
+        seed_int = zlib.crc32(child.id.encode("utf-8"))
+        primary = primary_pool[seed_int % len(primary_pool)] if primary_pool else None
+        if primary is None:
+            raise RuntimeError(f"No uplink candidates in layer {layer} for {child.id}")
+
+        backup_pool = [d for d in other_site_same_reg if d.id != primary.id] or [d for d in same_reg if d.id != primary.id]
+        backup_seed = zlib.crc32(f"{child.id}:b".encode("utf-8"))
+        backup = backup_pool[backup_seed % len(backup_pool)] if backup_pool else None
+        return primary, backup
+
+    # Dual-home CORE -> AGGREGATION (primary in same site, backup in partner site within same region)
+    for agg in by_layer["AGGREGATION"]:
+        c1, c2 = pick_dual_homed_uplinks("CORE", agg)
+        for idx, core in enumerate(c for c in (c1, c2) if c is not None):
             is_fault = (agg.fault_kind == "OPTICS" and idx == 0) or (core.fault_kind == "CONGESTION" and idx == 0)
             op = "DEGRADED" if agg.fault_kind == "OPTICS" and idx == 0 else ("DOWN" if agg.status == "OFFLINE" else "UP")
             rx = round(rng.uniform(-26.5, -21.0), 1) if (agg.fault_kind == "OPTICS" and idx == 0) else round(rng.uniform(-15.5, -10.5), 1)
             util = round(rng.uniform(88.0, 96.0), 1) if is_fault else (round(rng.uniform(8.0, 22.0), 1) if idx == 1 else round(rng.uniform(32.0, 68.0), 1))
-            mk_link(f"LINK-{agg.id}-{core.id}", agg, core, capacity_gbps=100, oper_status=op, rx_power_dbm=rx, tx_power_dbm=round(rng.uniform(0.8, 2.0), 1), utilization_percent=util, is_backup=(idx == 1))
+            mk_link(f"LINK-{core.id}-{agg.id}", core, agg, capacity_gbps=100, oper_status=op, rx_power_dbm=rx, tx_power_dbm=round(rng.uniform(0.8, 2.0), 1), utilization_percent=util, is_backup=(idx == 1))
 
-    # Dual-home EXCHANGE -> 2 AGGREGATION routers
-    for i, exch in enumerate(by_layer["EXCHANGE"]):
-        pool = regional_candidates("AGGREGATION", exch.region)
-        a1 = pool[i % len(pool)]
-        a2 = pool[(i + 1) % len(pool)]
-        for idx, agg in enumerate((a1, a2)):
+    # Dual-home AGGREGATION -> EXCHANGE (primary in same site, backup in partner site within same region)
+    for exch in by_layer["EXCHANGE"]:
+        a1, a2 = pick_dual_homed_uplinks("AGGREGATION", exch)
+        for idx, agg in enumerate(a for a in (a1, a2) if a is not None):
             is_opt = (exch.fault_kind == "OPTICS" and idx == 0)
             op = "DEGRADED" if is_opt else ("DOWN" if exch.status == "OFFLINE" else "UP")
             rx = round(rng.uniform(-25.5, -20.8), 1) if is_opt else round(rng.uniform(-16.0, -11.0), 1)
             util = round(rng.uniform(84.0, 95.0), 1) if (exch.fault_kind == "CONGESTION" and idx == 0) else (round(rng.uniform(6.0, 18.0), 1) if idx == 1 else round(rng.uniform(25.0, 62.0), 1))
             mk_link(f"LINK-{agg.id}-{exch.id}", agg, exch, capacity_gbps=40, oper_status=op, rx_power_dbm=rx, tx_power_dbm=round(rng.uniform(0.3, 1.5), 1), utilization_percent=util, is_backup=(idx == 1))
 
-    # Connect AGGREGATION metro pair links and EXCHANGE metro ring links (dual-homing + ring protection)
-    for region_info in REGIONS:
-        r_name = region_info["name"]
-        reg_aggs = [d for d in by_layer["AGGREGATION"] if d.region == r_name]
-        for i in range(0, len(reg_aggs) - 1, 2):
-            a1, a2 = reg_aggs[i], reg_aggs[i + 1]
+    # Intra-site redundancy rings for AGGREGATION and EXCHANGE (strictly same site)
+    sites_seen = sorted({d.site for d in devices if d.layer in ("AGGREGATION", "EXCHANGE")})
+    for site_name in sites_seen:
+        site_aggs = [d for d in by_layer["AGGREGATION"] if d.site == site_name]
+        for i in range(0, len(site_aggs) - 1, 2):
+            a1, a2 = site_aggs[i], site_aggs[i + 1]
             mk_link(f"LINK-{a1.id}-{a2.id}", a1, a2, capacity_gbps=100, rx_power_dbm=round(rng.uniform(-14.5, -10.5), 1), tx_power_dbm=round(rng.uniform(0.8, 2.0), 1), utilization_percent=round(rng.uniform(22.0, 52.0), 1), is_backup=True)
 
-        reg_exchs = [d for d in by_layer["EXCHANGE"] if d.region == r_name]
-        if len(reg_exchs) >= 2:
-            for i, e1 in enumerate(reg_exchs):
-                e2 = reg_exchs[(i + 1) % len(reg_exchs)]
+        site_exchs = [d for d in by_layer["EXCHANGE"] if d.site == site_name]
+        if len(site_exchs) >= 2:
+            for i, e1 in enumerate(site_exchs):
+                e2 = site_exchs[(i + 1) % len(site_exchs)]
                 mk_link(f"LINK-{e1.id}-{e2.id}", e1, e2, capacity_gbps=40, rx_power_dbm=round(rng.uniform(-15.5, -11.0), 1), tx_power_dbm=round(rng.uniform(0.3, 1.5), 1), utilization_percent=round(rng.uniform(18.0, 48.0), 1), is_backup=True)
 
-    # Connect ACCESS -> EXCHANGE (dual-homed primary + backup)
+    # Connect EXCHANGE -> ACCESS strictly within the same site (dual-homed primary + backup in same site)
     exch_access_totals: dict[str, int] = {}
     exch_access_errors: dict[str, int] = {}
     for i, acc in enumerate(by_layer["ACCESS"]):
-        pool = regional_candidates("EXCHANGE", acc.region)
+        same_site_exchs = [e for e in by_layer["EXCHANGE"] if e.site == acc.site]
+        pool = same_site_exchs if same_site_exchs else regional_candidates("EXCHANGE", acc.region)
         e1 = pool[i % len(pool)]
         targets = [e1]
         if len(pool) > 1:
