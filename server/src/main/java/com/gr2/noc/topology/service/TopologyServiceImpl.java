@@ -33,12 +33,15 @@ public class TopologyServiceImpl implements TopologyService {
 
     @Override
     public TopologyGraph getTopology(List<String> focusNodeIds, String incidentId,
-                                     Integer kHop, Integer maxNodes, String region) {
+                                     Integer kHop, Integer maxNodes, String site) {
         List<NetworkDevice> allDevices = getAllDevices();
-        Set<String> startIds = resolveStartIds(focusNodeIds, incidentId, region, allDevices);
-        if (startIds.isEmpty()) {
-            return TopologyGraph.of(Collections.emptyList(), Collections.emptyList());
-        }
+        List<String> availableSites = allDevices.stream()
+                .map(NetworkDevice::getSite)
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .distinct()
+                .sorted()
+                .toList();
 
         int effectiveK = (kHop == null || kHop < 1)
                 ? MAX_K_HOP
@@ -47,11 +50,16 @@ public class TopologyServiceImpl implements TopologyService {
                 ? DEFAULT_MAX_NODES
                 : Math.min(maxNodes, DEFAULT_MAX_NODES);
 
+        Set<String> startIds = resolveStartIds(focusNodeIds, incidentId, site, effectiveMaxNodes, allDevices);
+        if (startIds.isEmpty()) {
+            return TopologyGraph.of(Collections.emptyList(), Collections.emptyList(), availableSites);
+        }
+
         GraphIndex index = buildGraphIndex(allDevices);
 
-        Set<String> visited = boundedBfs(startIds, effectiveK, effectiveMaxNodes, index, region);
+        Set<String> visited = boundedBfs(startIds, effectiveK, effectiveMaxNodes, index, site);
 
-        return collectGraph(visited, index.deviceMap());
+        return collectGraph(visited, index.deviceMap(), availableSites);
     }
 
     @Override
@@ -107,7 +115,24 @@ public class TopologyServiceImpl implements TopologyService {
     private static final int DEFAULT_MAX_NODES = 50;
 
     private Set<String> resolveStartIds(List<String> focusNodeIds, String incidentId,
-                                        String region, List<NetworkDevice> allDevices) {
+                                        String site, int maxNodes, List<NetworkDevice> allDevices) {
+        boolean hasFocusIds = focusNodeIds != null && focusNodeIds.stream().anyMatch(id -> id != null && !id.isBlank());
+        if (hasFocusIds) {
+            Set<String> startIds = new LinkedHashSet<>();
+            for (String id : focusNodeIds) {
+                if (id == null || id.isBlank()) {
+                    continue;
+                }
+                NetworkDevice device = findDeviceById(id.trim())
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Focus device not found with ID: " + id.trim()
+                        ));
+                startIds.add(device.getId());
+            }
+            return startIds;
+        }
+
         if (incidentId != null && !incidentId.isBlank()) {
             Incident incident = incidentRepository.findById(incidentId)
                     .orElseThrow(() -> new ResponseStatusException(
@@ -129,39 +154,30 @@ public class TopologyServiceImpl implements TopologyService {
             return Set.of(focusDevice.getId());
         }
 
-        boolean hasFocusIds = focusNodeIds != null && focusNodeIds.stream().anyMatch(id -> id != null && !id.isBlank());
-        if (hasFocusIds) {
-            Set<String> startIds = new LinkedHashSet<>();
-            for (String id : focusNodeIds) {
-                if (id == null || id.isBlank()) {
-                    continue;
-                }
-                NetworkDevice device = findDeviceById(id.trim())
-                        .orElseThrow(() -> new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Focus device not found with ID: " + id.trim()
-                        ));
-                startIds.add(device.getId());
-            }
-            return startIds;
+        if (site != null && !site.isBlank()) {
+            Set<String> siteIds = new LinkedHashSet<>();
+            allDevices.stream()
+                    .filter(d -> matchesSite(d, site))
+                    .sorted(Comparator.comparing(NetworkDevice::getId,
+                            Comparator.nullsLast(Comparator.<String>naturalOrder())))
+                    .limit(maxNodes)
+                    .forEach(d -> siteIds.add(d.getId()));
+            return siteIds;
         }
 
-        List<NetworkDevice> candidates = (region != null && !region.isBlank())
-                ? allDevices.stream().filter(d -> matchesRegion(d, region)).toList()
-                : allDevices;
-        if (candidates.isEmpty()) {
+        if (allDevices.isEmpty()) {
             return Collections.emptySet();
         }
-        NetworkDevice randomDevice = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+        NetworkDevice randomDevice = allDevices.get(ThreadLocalRandom.current().nextInt(allDevices.size()));
         return Set.of(randomDevice.getId());
     }
 
     private Set<String> boundedBfs(Set<String> startIds, int maxHops, int maxNodes, GraphIndex index,
-                                   String region) {
+                                   String site) {
         Set<String> visited = new LinkedHashSet<>();
         Queue<String> queue = new LinkedList<>();
         Map<String, Integer> distance = new HashMap<>();
-        boolean hasRegionFilter = region != null && !region.isBlank();
+        boolean hasSiteFilter = site != null && !site.isBlank();
 
         for (String startId : startIds) {
             if (visited.size() >= maxNodes) {
@@ -185,7 +201,7 @@ public class TopologyServiceImpl implements TopologyService {
                     continue;
                 }
                 NetworkDevice device = index.deviceMap().get(neighbor);
-                if (device != null && hasRegionFilter && !matchesRegion(device, region)) {
+                if (device != null && hasSiteFilter && !matchesSite(device, site)) {
                     continue;
                 }
                 if (visited.size() >= maxNodes) {
@@ -201,6 +217,10 @@ public class TopologyServiceImpl implements TopologyService {
 
     private boolean matchesRegion(NetworkDevice device, String region) {
         return device.getRegion() != null && device.getRegion().toLowerCase().contains(region.toLowerCase());
+    }
+
+    private boolean matchesSite(NetworkDevice device, String site) {
+        return device.getSite() != null && device.getSite().trim().equalsIgnoreCase(site.trim());
     }
 
     private GraphIndex buildGraphIndex(List<NetworkDevice> allDevices) {
@@ -223,7 +243,8 @@ public class TopologyServiceImpl implements TopologyService {
         return new GraphIndex(deviceMap, neighbors);
     }
 
-    private TopologyGraph collectGraph(Set<String> visitedIds, Map<String, NetworkDevice> deviceMap) {
+    private TopologyGraph collectGraph(Set<String> visitedIds, Map<String, NetworkDevice> deviceMap,
+                                       List<String> availableSites) {
         List<DeviceSummary> nodes = new ArrayList<>();
         List<LinkSummary> links = new ArrayList<>();
 
@@ -240,7 +261,7 @@ public class TopologyServiceImpl implements TopologyService {
                 }
             }
         }
-        return TopologyGraph.of(nodes, links);
+        return TopologyGraph.of(nodes, links, availableSites);
     }
 
     private record GraphIndex(Map<String, NetworkDevice> deviceMap, Map<String, Set<String>> neighbors) {

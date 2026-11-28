@@ -336,15 +336,49 @@ class TopologyControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("Should apply region as traversal filter while keeping start points")
-        void shouldApplyRegionTraversalFilter() throws Exception {
+        @DisplayName("Should filter topology by site when no focusNodeIds is provided and expose availableSites")
+        void shouldFilterTopologyBySiteWithoutFocusNodes() throws Exception {
+            mockMvc.perform(get("/api/topology")
+                            .param("site", "POP-01"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-01", "TEST-AGG-01")))
+                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-EXCH-01"))))
+                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-CORE-02"))))
+                    .andExpect(jsonPath("$.availableSites", hasItems("POP-01", "POP-02", "POP-03")));
+        }
+
+        @Test
+        @DisplayName("Should apply site as traversal filter while keeping start points")
+        void shouldApplySiteTraversalFilter() throws Exception {
             mockMvc.perform(get("/api/topology")
                             .param("focusNodeIds", "TEST-CORE-01")
                             .param("kHop", "1")
-                            .param("region", "Miền Nam"))
+                            .param("site", "POP-03"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-01", "TEST-CORE-02")))
                     .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-AGG-01"))));
+        }
+
+        @Test
+        @DisplayName("Should prioritize explicit focusNodeIds over incidentId when both are provided")
+        void shouldPrioritizeExplicitFocusNodeIdsOverIncidentId() throws Exception {
+            Incident incident = Incident.builder()
+                    .id("INC-TOPO-TEST-02")
+                    .title("Incident for focus precedence test")
+                    .severity(Severity.CRITICAL)
+                    .status(IncidentStatus.INVESTIGATING)
+                    .primaryDeviceId("TEST-AGG-01")
+                    .openedAt(Instant.now())
+                    .build();
+            incidentRepository.save(incident);
+
+            mockMvc.perform(get("/api/topology")
+                            .param("incidentId", "INC-TOPO-TEST-02")
+                            .param("focusNodeIds", "TEST-CORE-02")
+                            .param("kHop", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-02", "TEST-CORE-01")))
+                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-EXCH-01"))));
         }
     }
 

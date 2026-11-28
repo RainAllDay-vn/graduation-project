@@ -24,12 +24,13 @@ public interface TopologyApi {
     /**
      * Retrieve a bounded topology graph centered on starting points.
      * Starting points are resolved from:
-     * - incidentId (uses the incident's primaryDeviceId),
-     * - focusNodeIds (repeatable or comma-separated).
-     * If none are provided, a random device (matching region filter when provided) is chosen as the focus node.
+     * - focusNodeIds (repeatable or comma-separated; takes precedence when explicitly provided),
+     * - incidentId (uses the incident's primaryDeviceId).
+     * If neither is provided: when site is specified, devices belonging to that site are selected;
+     * otherwise a random device is chosen as the focus node.
      * The graph is produced by a multi-source BFS of kHop radius around the start points,
      * capped at 3 hops (default and hard cap 3; non-unlimited) and maxNodes (default and hard cap 50; closest nodes kept).
-     * region acts as a traversal filter.
+     * site acts as a traversal filter.
      * Returns 404 if a focus id or incident id matches no device/incident,
      * or 400 if an incident has no primary device.
      */
@@ -39,7 +40,7 @@ public interface TopologyApi {
             @RequestParam(required = false) String incidentId,
             @RequestParam(required = false) Integer kHop,
             @RequestParam(required = false) Integer maxNodes,
-            @RequestParam(required = false) String region
+            @RequestParam(required = false) String site
     );
 
     /**

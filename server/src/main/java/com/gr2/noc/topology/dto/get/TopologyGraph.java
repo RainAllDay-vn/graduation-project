@@ -13,12 +13,18 @@ import java.util.List;
 @Builder
 public record TopologyGraph(
     List<DeviceSummary> nodes,
-    List<LinkSummary> links
+    List<LinkSummary> links,
+    List<String> availableSites
 ) {
     public static TopologyGraph of(List<DeviceSummary> nodes, List<LinkSummary> links) {
+        return of(nodes, links, Collections.emptyList());
+    }
+
+    public static TopologyGraph of(List<DeviceSummary> nodes, List<LinkSummary> links, List<String> availableSites) {
         return TopologyGraph.builder()
                 .nodes(nodes != null ? nodes : Collections.emptyList())
                 .links(links != null ? links : Collections.emptyList())
+                .availableSites(availableSites != null ? availableSites : Collections.emptyList())
                 .build();
     }
 
@@ -27,6 +33,7 @@ public record TopologyGraph(
             return TopologyGraph.builder()
                     .nodes(Collections.emptyList())
                     .links(Collections.emptyList())
+                    .availableSites(Collections.emptyList())
                     .build();
         }
 
@@ -42,9 +49,18 @@ public record TopologyGraph(
             }
         }
 
+        List<String> availableSites = devices.stream()
+                .map(NetworkDevice::getSite)
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .distinct()
+                .sorted()
+                .toList();
+
         return TopologyGraph.builder()
                 .nodes(nodes)
                 .links(links)
+                .availableSites(availableSites)
                 .build();
     }
 }
