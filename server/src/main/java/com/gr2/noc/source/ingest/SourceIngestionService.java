@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.get.IncidentDetails;
-import com.gr2.noc.incident.enums.AlarmType;
+import com.gr2.noc.incident.dto.update.UpdateIncidentStatusRequest;
 import com.gr2.noc.incident.enums.IncidentStatus;
 import com.gr2.noc.incident.enums.Severity;
 import com.gr2.noc.incident.model.Alarm;
@@ -16,10 +16,13 @@ import com.gr2.noc.service.service.NetworkServiceService;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.service.TelemetryService;
+import com.gr2.noc.topology.dto.get.DeviceDetails;
 import com.gr2.noc.topology.service.TopologyService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,7 +88,9 @@ public class SourceIngestionService {
             IngestMessage message = IngestMessage.parse(root);
             return switch (message.type()) {
                 case TELEMETRY_SNAPSHOT -> handleTelemetrySnapshot(message.payload());
-                case ALARM -> handleAlarm(message.payload());
+                case ALARM -> handleAlarm(message.payload(), message.occurredAt());
+                case INCIDENT_REPORTED -> handleIncidentReported(message.payload(), message.occurredAt());
+                case INCIDENT_STATUS -> handleIncidentStatus(message.payload());
                 case NODE_DISCOVERED -> {
                     topologyService.upsertDevice(TopologyIngestPayloads.parseNodeDiscovered(message.payload()));
                     yield IngestResult.success(1);
@@ -136,6 +141,10 @@ public class SourceIngestionService {
                     yield IngestResult.success(1);
                 }
             };
+        } catch (ResponseStatusException e) {
+            String reason = e.getReason() != null ? e.getReason() : e.getMessage();
+            log.warn("Failed to ingest message: {}", reason);
+            return IngestResult.failed("Lỗi xử lý thông điệp: " + reason);
         } catch (Exception e) {
             log.warn("Failed to ingest message: {}", e.getMessage());
             return IngestResult.failed("Lỗi xử lý thông điệp: " + e.getMessage());
@@ -156,9 +165,10 @@ public class SourceIngestionService {
                 case NODE_STATUS -> 1;
                 case LINK_DISCOVERED, SERVICE_DISCOVERED -> 2;
                 case LINK_STATUS, SERVICE_STATUS, SERVICE_DEPENDENCY -> 3;
-                case TELEMETRY_SNAPSHOT, ALARM -> 4;
-                case LINK_REMOVED -> 5;
-                case NODE_REMOVED -> 6;
+                case INCIDENT_REPORTED -> 4;
+                case TELEMETRY_SNAPSHOT, ALARM, INCIDENT_STATUS -> 5;
+                case LINK_REMOVED -> 6;
+                case NODE_REMOVED -> 7;
             };
         } catch (IllegalArgumentException e) {
             return Integer.MAX_VALUE;
@@ -187,30 +197,87 @@ public class SourceIngestionService {
         return IngestResult.success(1);
     }
 
-    private IngestResult handleAlarm(JsonNode payload) {
-        String deviceId = requiredText(payload, "deviceId");
-        String faultCode = requiredText(payload, "faultCode");
-        Severity severity = parseSeverity(payload.path("severity").asText(null));
-        Instant timestamp = IngestMessage.readInstant(payload.get("timestamp"));
-        String message = payload.path("message").asText(null);
+    private IngestResult handleIncidentReported(JsonNode payload, Instant occurredAt) {
+        IncidentIngestPayloads.IncidentReportedPayload parsed =
+                IncidentIngestPayloads.parseIncidentReported(payload, occurredAt);
 
-        Incident incident = findOpenIncident(deviceId);
-        if (incident == null) {
-            incident = createIncidentForAlarm(deviceId, faultCode, severity);
+        if (parsed.id() != null && incidentRepository.existsById(parsed.id())) {
+            return IngestResult.failed("Sự cố đã tồn tại: " + parsed.id());
         }
+
+        DeviceDetails primaryDevice = findExistingDevice(parsed.primaryDeviceId());
+        if (primaryDevice == null) {
+            return IngestResult.failed("Không tìm thấy thiết bị tâm chấn: " + parsed.primaryDeviceId());
+        }
+
+        String incidentId = parsed.id() != null
+                ? parsed.id()
+                : generateId("INC-SRC-", incidentRepository::existsById);
+        String region = parsed.region() != null ? parsed.region() : primaryDevice.region();
+
+        incidentService.createIncident(CreateIncidentRequest.builder()
+                .id(incidentId)
+                .title(parsed.title())
+                .description(parsed.description())
+                .status(parsed.status())
+                .severity(parsed.severity())
+                .region(region)
+                .primaryDeviceId(parsed.primaryDeviceId())
+                .openedAt(parsed.openedAt())
+                .alarms(parsed.alarms())
+                .build());
+        return IngestResult.success(1);
+    }
+
+    private IngestResult handleIncidentStatus(JsonNode payload) {
+        IncidentIngestPayloads.IncidentStatusPayload parsed =
+                IncidentIngestPayloads.parseIncidentStatus(payload);
+        incidentService.updateIncidentStatus(
+                parsed.id(),
+                new UpdateIncidentStatusRequest(parsed.status())
+        );
+        return IngestResult.success(1);
+    }
+
+    private IngestResult handleAlarm(JsonNode payload, Instant occurredAt) {
+        IncidentIngestPayloads.AlarmPayload parsed = IncidentIngestPayloads.parseAlarm(payload, occurredAt);
+
+        if (parsed.incidentId() != null) {
+            incidentService.addAlarm(parsed.incidentId(), parsed.toCreateAlarmRequest());
+            return IngestResult.success(1);
+        }
+
+        Incident incident = findOpenIncident(parsed.deviceId());
+        if (incident == null) {
+            incident = createIncidentForAlarm(parsed.deviceId(), parsed.faultCode(), parsed.severity());
+        }
+        String alarmId = parsed.id() != null
+                ? parsed.id()
+                : generateId("ALM-", alarmRepository::existsById);
         Alarm alarm = Alarm.builder()
-                .id(generateId("ALM-", alarmRepository::existsById))
+                .id(alarmId)
                 .incident(incident)
-                .deviceId(deviceId)
-                .timestamp(timestamp != null ? timestamp : Instant.now())
-                .severity(severity)
-                .alarmType(AlarmType.FAULT_CODE)
-                .faultCode(faultCode)
-                .message(message)
-                .isCurrentIncident(true)
+                .deviceId(parsed.deviceId())
+                .timestamp(parsed.timestamp())
+                .severity(parsed.severity())
+                .alarmType(parsed.alarmType())
+                .faultCode(parsed.faultCode())
+                .message(parsed.message())
+                .isCurrentIncident(parsed.isCurrentIncident())
                 .build();
         alarmRepository.save(alarm);
         return IngestResult.success(1);
+    }
+
+    private DeviceDetails findExistingDevice(String deviceId) {
+        try {
+            return topologyService.getDeviceById(deviceId);
+        } catch (ResponseStatusException e) {
+            if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+                return null;
+            }
+            throw e;
+        }
     }
 
     private Incident findOpenIncident(String deviceId) {
@@ -230,11 +297,6 @@ public class SourceIngestionService {
                 .build());
         return incidentRepository.findById(created.id())
                 .orElseThrow(() -> new IllegalStateException("Không tải lại được sự cố vừa tạo: " + created.id()));
-    }
-
-    private Severity parseSeverity(String wire) {
-        Severity severity = parseEnum(Severity.class, wire);
-        return severity != null ? severity : Severity.WARNING;
     }
 
     private <E extends Enum<E>> E parseEnum(Class<E> type, String wire) {

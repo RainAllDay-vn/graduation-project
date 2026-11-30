@@ -1,5 +1,6 @@
 package com.gr2.noc.incident.controller;
 
+import com.gr2.noc.incident.dto.create.CreateAlarmRequest;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.get.AlarmDetails;
 import com.gr2.noc.incident.dto.get.AlarmSummary;
@@ -45,6 +46,11 @@ public class IncidentController implements IncidentApi {
     @Override
     public ResponseEntity<List<AlarmSummary>> getAlarmsByIncidentId(String id) {
         return ResponseEntity.ok(incidentService.getAlarmsByIncidentId(id));
+    }
+
+    @Override
+    public ResponseEntity<AlarmDetails> addAlarm(String id, CreateAlarmRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(incidentService.addAlarm(id, request));
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.gr2.noc.incident.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gr2.noc.incident.dto.create.CreateAlarmRequest;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.update.UpdateIncidentStatusRequest;
 import com.gr2.noc.incident.enums.AlarmType;
@@ -8,6 +9,7 @@ import com.gr2.noc.incident.enums.IncidentStatus;
 import com.gr2.noc.incident.enums.Severity;
 import com.gr2.noc.incident.model.Alarm;
 import com.gr2.noc.incident.model.Incident;
+import com.gr2.noc.incident.repository.AlarmRepository;
 import com.gr2.noc.incident.repository.IncidentRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -42,6 +45,9 @@ class IncidentControllerIntegrationTest {
 
     @Autowired
     private IncidentRepository incidentRepository;
+
+    @Autowired
+    private AlarmRepository alarmRepository;
 
     private Incident createSampleIncident(String id, String title, IncidentStatus status, Severity severity) {
         Incident incident = Incident.builder()
@@ -189,6 +195,42 @@ class IncidentControllerIntegrationTest {
                             .content(objectMapper.writeValueAsString(duplicateRequest)))
                     .andExpect(status().isConflict());
         }
+
+        @Test
+        @DisplayName("Should persist nested alarms atomically when provided")
+        void shouldCreateIncidentWithNestedAlarms() throws Exception {
+            CreateIncidentRequest request = CreateIncidentRequest.builder()
+                    .id("INC-NESTED-01")
+                    .title("Nested alarm outage")
+                    .severity(Severity.CRITICAL)
+                    .region("Miền Bắc - Hà Nội")
+                    .primaryDeviceId("AGG-HN-01")
+                    .alarms(List.of(
+                            CreateAlarmRequest.builder()
+                                    .deviceId("AGG-HN-01")
+                                    .faultCode("OPTICS_RX_POWER_LOW")
+                                    .severity(Severity.CRITICAL)
+                                    .message("RX -34 dBm")
+                                    .build(),
+                            CreateAlarmRequest.builder()
+                                    .deviceId("CORE-HN-01")
+                                    .faultCode("BGP_FLAP")
+                                    .severity(Severity.ERROR)
+                                    .message("BGP peer flap")
+                                    .build()
+                    ))
+                    .build();
+
+            mockMvc.perform(post("/api/incidents")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.id", is("INC-NESTED-01")))
+                    .andExpect(jsonPath("$.alarmCount", is(2)))
+                    .andExpect(jsonPath("$.alarms", hasSize(2)));
+
+            assertThat(alarmRepository.findByIncidentIdOrderByTimestampDesc("INC-NESTED-01")).hasSize(2);
+        }
     }
 
     @Nested
@@ -282,6 +324,68 @@ class IncidentControllerIntegrationTest {
             Incident incident = createSampleIncident("INC-ALMDETAIL-2", "Alarm detail check", IncidentStatus.INVESTIGATING, Severity.CRITICAL);
 
             mockMvc.perform(get("/api/incidents/{id}/alarms/{alarmId}", incident.getId(), "NON-EXISTENT-ALARM"))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /api/incidents/{id}/alarms")
+    class AddAlarmTests {
+
+        @Test
+        @DisplayName("Should return 201 Created and attach alarm to incident")
+        void shouldAddAlarmToIncident() throws Exception {
+            Incident incident = createSampleIncident("INC-ADD-ALM-1", "Add alarm check", IncidentStatus.OPEN, Severity.CRITICAL);
+
+            CreateAlarmRequest request = CreateAlarmRequest.builder()
+                    .deviceId("CORE-HN-01")
+                    .severity(Severity.ERROR)
+                    .alarmType(AlarmType.FAULT_CODE)
+                    .faultCode("BGP_FLAP")
+                    .message("BGP session flapped")
+                    .build();
+
+            mockMvc.perform(post("/api/incidents/{id}/alarms", incident.getId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.incidentId", is(incident.getId())))
+                    .andExpect(jsonPath("$.deviceId", is("CORE-HN-01")))
+                    .andExpect(jsonPath("$.faultCode", is("BGP_FLAP")))
+                    .andExpect(jsonPath("$.isCurrentIncident", is(true)));
+
+            assertThat(alarmRepository.findByIncidentIdOrderByTimestampDesc(incident.getId())).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("Should return 400 Bad Request when alarm fields are invalid")
+        void shouldReturn400WhenAlarmInvalid() throws Exception {
+            Incident incident = createSampleIncident("INC-ADD-ALM-2", "Add alarm invalid", IncidentStatus.OPEN, Severity.WARNING);
+
+            CreateAlarmRequest invalid = CreateAlarmRequest.builder()
+                    .deviceId("")
+                    .faultCode("")
+                    .message("")
+                    .build();
+
+            mockMvc.perform(post("/api/incidents/{id}/alarms", incident.getId())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(invalid)))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("Should return 404 Not Found when target incident does not exist")
+        void shouldReturn404WhenIncidentMissing() throws Exception {
+            CreateAlarmRequest request = CreateAlarmRequest.builder()
+                    .deviceId("CORE-HN-01")
+                    .faultCode("BGP_FLAP")
+                    .message("BGP session flapped")
+                    .build();
+
+            mockMvc.perform(post("/api/incidents/{id}/alarms", "NON-EXISTENT")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isNotFound());
         }
     }

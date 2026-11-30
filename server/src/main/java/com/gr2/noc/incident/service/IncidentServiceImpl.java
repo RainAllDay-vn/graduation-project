@@ -1,13 +1,16 @@
 package com.gr2.noc.incident.service;
 
+import com.gr2.noc.incident.dto.create.CreateAlarmRequest;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.get.AlarmDetails;
 import com.gr2.noc.incident.dto.get.AlarmSummary;
 import com.gr2.noc.incident.dto.get.IncidentDetails;
 import com.gr2.noc.incident.dto.get.IncidentSummary;
 import com.gr2.noc.incident.dto.update.UpdateIncidentStatusRequest;
+import com.gr2.noc.incident.enums.AlarmType;
 import com.gr2.noc.incident.enums.IncidentStatus;
 import com.gr2.noc.incident.enums.Severity;
+import com.gr2.noc.incident.model.Alarm;
 import com.gr2.noc.incident.model.Incident;
 import com.gr2.noc.incident.repository.AlarmRepository;
 import com.gr2.noc.incident.repository.IncidentRepository;
@@ -18,7 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -57,7 +64,7 @@ public class IncidentServiceImpl implements IncidentService {
     @Transactional
     public IncidentDetails createIncident(CreateIncidentRequest request) {
         String requestedId = request.id();
-        if (requestedId == null) {
+        if (requestedId == null || requestedId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incident id is required");
         }
         if (incidentRepository.existsById(requestedId)) {
@@ -72,10 +79,17 @@ public class IncidentServiceImpl implements IncidentService {
                 .severity(request.severity())
                 .region(request.region())
                 .primaryDeviceId(request.primaryDeviceId())
-                .openedAt(Instant.now())
+                .openedAt(request.openedAt() != null ? request.openedAt() : Instant.now())
                 .build();
         if (incident == null) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create incident");
+        }
+
+        if (request.alarms() != null && !request.alarms().isEmpty()) {
+            Set<String> seenAlarmIds = new HashSet<>();
+            for (CreateAlarmRequest alarmRequest : request.alarms()) {
+                incident.addAlarm(buildAlarm(incident, alarmRequest, seenAlarmIds));
+            }
         }
 
         Incident saved = incidentRepository.save(incident);
@@ -100,7 +114,8 @@ public class IncidentServiceImpl implements IncidentService {
             incident.setResolvedAt(null);
         }
 
-        return IncidentDetails.from(incident);
+        Incident saved = incidentRepository.save(incident);
+        return IncidentDetails.from(saved);
     }
 
     @Override
@@ -118,6 +133,24 @@ public class IncidentServiceImpl implements IncidentService {
     }
 
     @Override
+    @Transactional
+    public AlarmDetails addAlarm(String incidentId, CreateAlarmRequest request) {
+        if (incidentId == null || incidentId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incident id is required");
+        }
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Alarm payload is required");
+        }
+        Incident incident = incidentRepository.findById(incidentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Incident not found with ID: " + incidentId));
+
+        Alarm alarm = buildAlarm(incident, request, new HashSet<>());
+        Alarm saved = alarmRepository.save(alarm);
+        incident.addAlarm(saved);
+        return AlarmDetails.from(saved);
+    }
+
+    @Override
     public AlarmDetails getAlarmDetails(String id, String alarmId) {
         return alarmRepository.findByIdAndIncidentId(alarmId, id)
                 .map(AlarmDetails::from)
@@ -125,5 +158,38 @@ public class IncidentServiceImpl implements IncidentService {
                         HttpStatus.NOT_FOUND,
                         "Alarm '" + alarmId + "' not found under incident '" + id + "'"
                 ));
+    }
+
+    private Alarm buildAlarm(Incident incident, CreateAlarmRequest request, Set<String> seenAlarmIds) {
+        String alarmId = resolveAlarmId(request.id(), seenAlarmIds);
+        Severity fallbackSeverity = incident.getSeverity() != null ? incident.getSeverity() : Severity.WARNING;
+        Instant fallbackTimestamp = incident.getOpenedAt() != null ? incident.getOpenedAt() : Instant.now();
+
+        return Alarm.builder()
+                .id(alarmId)
+                .incident(incident)
+                .deviceId(request.deviceId())
+                .timestamp(request.timestamp() != null ? request.timestamp() : fallbackTimestamp)
+                .severity(request.severity() != null ? request.severity() : fallbackSeverity)
+                .alarmType(request.alarmType() != null ? request.alarmType() : AlarmType.FAULT_CODE)
+                .faultCode(request.faultCode())
+                .message(request.message())
+                .isCurrentIncident(!Boolean.FALSE.equals(request.isCurrentIncident()))
+                .build();
+    }
+
+    private String resolveAlarmId(String requestedId, Set<String> seenAlarmIds) {
+        if (requestedId != null && !requestedId.isBlank()) {
+            String trimmed = requestedId.trim();
+            if (!seenAlarmIds.add(trimmed) || alarmRepository.existsById(trimmed)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Alarm already exists with ID: " + trimmed);
+            }
+            return trimmed;
+        }
+        String candidate;
+        do {
+            candidate = "ALM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        } while (!seenAlarmIds.add(candidate) || alarmRepository.existsById(candidate));
+        return candidate;
     }
 }

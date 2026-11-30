@@ -1,5 +1,6 @@
 package com.gr2.noc.incident.controller;
 
+import com.gr2.noc.incident.dto.create.CreateAlarmRequest;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.get.AlarmDetails;
 import com.gr2.noc.incident.dto.get.AlarmSummary;
@@ -59,6 +60,15 @@ public interface IncidentApi {
      */
     @GetMapping("/{id}/alarms")
     ResponseEntity<List<AlarmSummary>> getAlarmsByIncidentId(@PathVariable String id);
+
+    /**
+     * Attach a correlated alarm to an existing incident.
+     */
+    @PostMapping("/{id}/alarms")
+    ResponseEntity<AlarmDetails> addAlarm(
+            @PathVariable String id,
+            @Valid @RequestBody CreateAlarmRequest request
+    );
 
     /**
      * Retrieve full details of a specific alarm within an incident.

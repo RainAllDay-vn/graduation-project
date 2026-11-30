@@ -15,6 +15,7 @@ import com.gr2.noc.service.service.NetworkServiceService;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.service.TelemetryService;
+import com.gr2.noc.topology.dto.get.DeviceDetails;
 import com.gr2.noc.topology.enums.DeviceLayer;
 import com.gr2.noc.topology.enums.DeviceStatus;
 import com.gr2.noc.topology.service.TopologyService;
@@ -22,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
@@ -340,5 +343,184 @@ class SourceIngestionServiceTest {
         order.verify(telemetryService).recordSnapshot(eq("EDGE-1"), any());
         order.verify(topologyService).removeLink("OLD-LNK", false);
         order.verify(topologyService).removeDevice("OLD-1", false);
+    }
+
+    @Test
+    void shouldIngestIncidentReportedWithNestedAlarmsAndResolveRegionFromDevice() {
+        when(topologyService.getDeviceById("AGG-HN-01")).thenReturn(DeviceDetails.builder()
+                .id("AGG-HN-01")
+                .name("AGG Hà Nội 01")
+                .layer(DeviceLayer.AGGREGATION)
+                .region("Miền Bắc - Hà Nội")
+                .status(DeviceStatus.CRITICAL)
+                .build());
+
+        String raw = """
+                {
+                  "type": "incident.reported",
+                  "occurredAt": "2026-11-30T07:05:00Z",
+                  "payload": {
+                    "title": "Mất tín hiệu quang liên kết CORE-AGG Hà Nội",
+                    "description": "Công suất RX suy hao mạnh kèm quá nhiệt SFP",
+                    "alarms": [
+                      {
+                        "deviceId": "AGG-HN-01",
+                        "faultCode": "OPTICS_RX_POWER_LOW",
+                        "severity": "CRITICAL",
+                        "message": "RX power -34.2 dBm"
+                      },
+                      {
+                        "faultCode": "OPTICS_TEMP_HIGH",
+                        "severity": "ERROR",
+                        "message": "SFP temperature 82 C"
+                      }
+                    ]
+                  }
+                }
+                """;
+
+        IngestResult result = ingestionService.ingest(raw);
+
+        assertTrue(result.success());
+        assertEquals(1, result.recordsIngested());
+        ArgumentCaptor<CreateIncidentRequest> captor = ArgumentCaptor.forClass(CreateIncidentRequest.class);
+        verify(incidentService).createIncident(captor.capture());
+        CreateIncidentRequest req = captor.getValue();
+        assertTrue(req.id().startsWith("INC-SRC-"));
+        assertEquals("Mất tín hiệu quang liên kết CORE-AGG Hà Nội", req.title());
+        assertEquals("AGG-HN-01", req.primaryDeviceId());
+        assertEquals("Miền Bắc - Hà Nội", req.region());
+        assertEquals(Severity.CRITICAL, req.severity());
+        assertEquals(IncidentStatus.OPEN, req.status());
+        assertEquals(2, req.alarms().size());
+        assertEquals("AGG-HN-01", req.alarms().get(1).deviceId());
+    }
+
+    @Test
+    void shouldRejectIncidentReportedWhenPrimaryDeviceMissingInNeo4j() {
+        when(topologyService.getDeviceById("MISSING-01"))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Device not found"));
+
+        String raw = """
+                {
+                  "type": "incident.reported",
+                  "payload": {
+                    "title": "Unknown device outage",
+                    "primaryDeviceId": "MISSING-01",
+                    "severity": "CRITICAL"
+                  }
+                }
+                """;
+
+        IngestResult result = ingestionService.ingest(raw);
+
+        assertFalse(result.success());
+        assertTrue(result.message().contains("MISSING-01"));
+        verify(incidentService, never()).createIncident(any());
+    }
+
+    @Test
+    void shouldRejectIncidentReportedWhenDuplicateIdExists() {
+        when(incidentRepository.existsById("INC-DUP-1")).thenReturn(true);
+
+        String raw = """
+                {
+                  "type": "incident.reported",
+                  "payload": {
+                    "id": "INC-DUP-1",
+                    "title": "Duplicate incident",
+                    "primaryDeviceId": "AGG-HN-01"
+                  }
+                }
+                """;
+
+        IngestResult result = ingestionService.ingest(raw);
+
+        assertFalse(result.success());
+        assertTrue(result.message().contains("INC-DUP-1"));
+        verify(topologyService, never()).getDeviceById(anyString());
+        verify(incidentService, never()).createIncident(any());
+    }
+
+    @Test
+    void shouldUpdateIncidentStatusFromIncidentStatusMessage() {
+        String raw = """
+                {
+                  "type": "incident.status",
+                  "payload": {
+                    "id": "INC-2026-HN01",
+                    "status": "RESOLVED"
+                  }
+                }
+                """;
+
+        IngestResult result = ingestionService.ingest(raw);
+
+        assertTrue(result.success());
+        verify(incidentService).updateIncidentStatus(
+                eq("INC-2026-HN01"),
+                argThat(req -> req.status() == IncidentStatus.RESOLVED)
+        );
+    }
+
+    @Test
+    void shouldCorrelateAlarmByExplicitIncidentId() {
+        String raw = """
+                {
+                  "type": "alarm",
+                  "occurredAt": "2026-11-30T07:05:08Z",
+                  "payload": {
+                    "incidentId": "INC-2026-HN01",
+                    "deviceId": "CORE-HN-01",
+                    "faultCode": "BGP_FLAP",
+                    "severity": "ERROR",
+                    "message": "BGP neighbor down"
+                  }
+                }
+                """;
+
+        IngestResult result = ingestionService.ingest(raw);
+
+        assertTrue(result.success());
+        verify(incidentService).addAlarm(
+                eq("INC-2026-HN01"),
+                argThat(req -> "CORE-HN-01".equals(req.deviceId())
+                        && "BGP_FLAP".equals(req.faultCode())
+                        && req.severity() == Severity.ERROR
+                        && "BGP neighbor down".equals(req.message()))
+        );
+        verify(alarmRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldOrderIncidentBatchAfterTopologyStatusAndBeforeAlarms() throws Exception {
+        when(topologyService.getDeviceById("AGG-HN-01")).thenReturn(DeviceDetails.builder()
+                .id("AGG-HN-01")
+                .region("Miền Bắc - Hà Nội")
+                .build());
+
+        com.fasterxml.jackson.databind.JsonNode array = objectMapper.readTree("""
+                [
+                  {"type":"incident.status","payload":{"id":"INC-B1","status":"INVESTIGATING"}},
+                  {"type":"alarm","payload":{"incidentId":"INC-B1","deviceId":"CORE-HN-01","faultCode":"BGP_FLAP"}},
+                  {"type":"incident.reported","payload":{"id":"INC-B1","title":"Outage","primaryDeviceId":"AGG-HN-01"}},
+                  {"type":"link.status","payload":{"linkId":"LNK-1","operStatus":"DOWN"}},
+                  {"type":"node.status","payload":{"id":"AGG-HN-01","status":"CRITICAL"}}
+                ]
+                """);
+        List<com.fasterxml.jackson.databind.JsonNode> batch = new java.util.ArrayList<>();
+        array.forEach(batch::add);
+
+        List<IngestResult> results = ingestionService.ingestBatch(batch);
+
+        assertEquals(5, results.size());
+        assertTrue(results.stream().allMatch(IngestResult::success));
+
+        InOrder order = inOrder(topologyService, incidentService);
+        order.verify(topologyService).updateDeviceStatus(eq("AGG-HN-01"), any());
+        order.verify(topologyService).updateLinkStatus(eq("LNK-1"), any());
+        order.verify(incidentService).createIncident(argThat(req -> "INC-B1".equals(req.id())));
+        order.verify(incidentService).updateIncidentStatus(eq("INC-B1"), any());
+        order.verify(incidentService).addAlarm(eq("INC-B1"), any());
     }
 }

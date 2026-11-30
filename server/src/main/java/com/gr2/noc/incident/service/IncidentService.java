@@ -1,5 +1,6 @@
 package com.gr2.noc.incident.service;
 
+import com.gr2.noc.incident.dto.create.CreateAlarmRequest;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
 import com.gr2.noc.incident.dto.get.AlarmDetails;
 import com.gr2.noc.incident.dto.get.AlarmSummary;
@@ -25,6 +26,8 @@ public interface IncidentService {
     IncidentDetails updateIncidentStatus(String id, UpdateIncidentStatusRequest request);
 
     List<AlarmSummary> getAlarmsByIncidentId(String id);
+
+    AlarmDetails addAlarm(String incidentId, CreateAlarmRequest request);
 
     AlarmDetails getAlarmDetails(String id, String alarmId);
 }
