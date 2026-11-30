@@ -3,7 +3,9 @@ import { NavLink, Outlet, useNavigate, Navigate, useLocation } from 'react-route
 import { useAuth, useTheme } from '@/context'
 import { getMe } from '@/api/auth'
 import { useSessionTimeout } from '@/hooks/useSessionTimeout'
+import { useNocEventStream } from '@/hooks/useNocEventStream'
 import { SessionExpiryWarningModal } from '@/components/auth/SessionExpiryWarningModal'
+import { IncidentAlertBanner } from '@/components/incidents/IncidentAlertBanner'
 import { LogOut } from 'lucide-react'
 
 function getInitials(name?: string): string {
@@ -38,6 +40,11 @@ export default function AppLayout() {
   const { user, isAuthenticated, isLoading, logout, signOff } = useAuth()
   const { locale, setLocale } = useTheme()
   const [showUserMenu, setShowUserMenu] = useState(false)
+
+  // Real-time NOC incident & topology SSE subscription across all authenticated views
+  const { alerts: liveAlerts, dismissAlert } = useNocEventStream({
+    enabled: isAuthenticated,
+  })
 
   // Auto Sign-off Watchdog (15 min idle timeout, 60s warning countdown)
   const { showWarning, remainingSeconds, extendSession, signOffNow } =
@@ -194,6 +201,17 @@ export default function AppLayout() {
       >
         <Outlet />
       </main>
+
+      {/* Real-time Incident Push Alert Toast */}
+      <IncidentAlertBanner
+        alerts={liveAlerts}
+        locale={locale}
+        onDismiss={dismissAlert}
+        onInvestigate={(incidentId) => {
+          dismissAlert(incidentId)
+          navigate(`/incident?incidentId=${encodeURIComponent(incidentId)}`)
+        }}
+      />
 
       {/* Session Inactivity Countdown Modal (NOC Security Standard) */}
       <SessionExpiryWarningModal

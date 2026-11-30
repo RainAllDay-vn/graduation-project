@@ -78,6 +78,114 @@ export async function getAlarmsByIncidentId(id: string): Promise<AlarmSummary[]>
   return response.data
 }
 
+export interface IncidentStreamPayload {
+  eventType: string
+  incident: IncidentSummary
+}
+
+export interface IncidentAlarmStreamPayload {
+  incidentId: string
+  alarm: AlarmSummary
+}
+
+export interface TopologyChangeStreamPayload {
+  targetType: string
+  targetId: string
+  status: string
+}
+
+export interface TelemetryStreamPayload {
+  deviceId: string
+  snapshot: Record<string, unknown>
+}
+
+export interface NocStreamHandlers {
+  onConnectionChange?: (connected: boolean) => void
+  onIncidentCreated?: (payload: IncidentStreamPayload) => void
+  onIncidentUpdated?: (payload: IncidentStreamPayload) => void
+  onAlarmAdded?: (payload: IncidentAlarmStreamPayload) => void
+  onTopologyUpdated?: (payload: TopologyChangeStreamPayload) => void
+  onTelemetryUpdated?: (payload: TelemetryStreamPayload) => void
+}
+
+/**
+ * Subscribe to real-time global NOC SSE updates (incidents, alarms, topology, telemetry).
+ */
+export function subscribeIncidentStream(handlers: NocStreamHandlers): () => void {
+  const eventSource = new EventSource('/api/incidents/stream', { withCredentials: true })
+
+  const parseJson = <T,>(raw: string): T | null => {
+    try {
+      return JSON.parse(raw) as T
+    } catch {
+      return null
+    }
+  }
+
+  const handleConnected = () => {
+    handlers.onConnectionChange?.(true)
+  }
+
+  const handleIncidentCreated = (messageEvent: MessageEvent<string>) => {
+    const payload = parseJson<IncidentStreamPayload>(messageEvent.data)
+    if (payload) {
+      handlers.onIncidentCreated?.(payload)
+    }
+  }
+
+  const handleIncidentUpdated = (messageEvent: MessageEvent<string>) => {
+    const payload = parseJson<IncidentStreamPayload>(messageEvent.data)
+    if (payload) {
+      handlers.onIncidentUpdated?.(payload)
+    }
+  }
+
+  const handleAlarmAdded = (messageEvent: MessageEvent<string>) => {
+    const payload = parseJson<IncidentAlarmStreamPayload>(messageEvent.data)
+    if (payload) {
+      handlers.onAlarmAdded?.(payload)
+    }
+  }
+
+  const handleTopologyUpdated = (messageEvent: MessageEvent<string>) => {
+    const payload = parseJson<TopologyChangeStreamPayload>(messageEvent.data)
+    if (payload) {
+      handlers.onTopologyUpdated?.(payload)
+    }
+  }
+
+  const handleTelemetryUpdated = (messageEvent: MessageEvent<string>) => {
+    const payload = parseJson<TelemetryStreamPayload>(messageEvent.data)
+    if (payload) {
+      handlers.onTelemetryUpdated?.(payload)
+    }
+  }
+
+  eventSource.addEventListener('connected', handleConnected)
+  eventSource.addEventListener('incident-created', handleIncidentCreated as EventListener)
+  eventSource.addEventListener('incident-updated', handleIncidentUpdated as EventListener)
+  eventSource.addEventListener('alarm-added', handleAlarmAdded as EventListener)
+  eventSource.addEventListener('topology-updated', handleTopologyUpdated as EventListener)
+  eventSource.addEventListener('telemetry-updated', handleTelemetryUpdated as EventListener)
+  eventSource.onopen = () => {
+    handlers.onConnectionChange?.(true)
+  }
+  eventSource.onerror = () => {
+    handlers.onConnectionChange?.(false)
+  }
+
+  return () => {
+    eventSource.removeEventListener('connected', handleConnected)
+    eventSource.removeEventListener('incident-created', handleIncidentCreated as EventListener)
+    eventSource.removeEventListener('incident-updated', handleIncidentUpdated as EventListener)
+    eventSource.removeEventListener('alarm-added', handleAlarmAdded as EventListener)
+    eventSource.removeEventListener('topology-updated', handleTopologyUpdated as EventListener)
+    eventSource.removeEventListener('telemetry-updated', handleTelemetryUpdated as EventListener)
+    eventSource.close()
+    handlers.onConnectionChange?.(false)
+  }
+}
+
 /**
  * Update incident lifecycle status.
  */

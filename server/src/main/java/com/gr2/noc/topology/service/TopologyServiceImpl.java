@@ -2,6 +2,9 @@ package com.gr2.noc.topology.service;
 
 import com.gr2.noc.incident.model.Incident;
 import com.gr2.noc.incident.repository.IncidentRepository;
+import com.gr2.noc.incident.stream.NocEventStreamService;
+import com.gr2.noc.incident.stream.NocStreamApplicationEvent;
+import com.gr2.noc.incident.stream.NocStreamPayloads;
 import com.gr2.noc.topology.dto.create.CreateDeviceRequest;
 import com.gr2.noc.topology.dto.create.CreateLinkRequest;
 import com.gr2.noc.topology.dto.get.*;
@@ -13,7 +16,10 @@ import com.gr2.noc.topology.enums.LinkType;
 import com.gr2.noc.topology.model.NetworkDevice;
 import com.gr2.noc.topology.model.NetworkLink;
 import com.gr2.noc.topology.repository.NetworkDeviceRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,10 +30,21 @@ public class TopologyServiceImpl implements TopologyService {
 
     private final NetworkDeviceRepository networkDeviceRepository;
     private final IncidentRepository incidentRepository;
+    private final @Nullable ApplicationEventPublisher eventPublisher;
 
     public TopologyServiceImpl(NetworkDeviceRepository networkDeviceRepository, IncidentRepository incidentRepository) {
+        this(networkDeviceRepository, incidentRepository, null);
+    }
+
+    @Autowired
+    public TopologyServiceImpl(
+            NetworkDeviceRepository networkDeviceRepository,
+            IncidentRepository incidentRepository,
+            @Nullable ApplicationEventPublisher eventPublisher
+    ) {
         this.networkDeviceRepository = networkDeviceRepository;
         this.incidentRepository = incidentRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -369,6 +386,7 @@ public class TopologyServiceImpl implements TopologyService {
         }
 
         NetworkDevice saved = saveDevice(buildNewDevice(request));
+        publishTopologyChange("DEVICE", saved.getId(), saved.getStatus().name());
         return DeviceDetails.from(saved);
     }
 
@@ -376,7 +394,9 @@ public class TopologyServiceImpl implements TopologyService {
     public DeviceDetails upsertDevice(CreateDeviceRequest request) {
         Optional<NetworkDevice> existingOpt = findDeviceById(request.id());
         if (existingOpt.isEmpty()) {
-            return DeviceDetails.from(saveDevice(buildNewDevice(request)));
+            NetworkDevice saved = saveDevice(buildNewDevice(request));
+            publishTopologyChange("DEVICE", saved.getId(), saved.getStatus().name());
+            return DeviceDetails.from(saved);
         }
 
         NetworkDevice existing = existingOpt.get();
@@ -407,7 +427,9 @@ public class TopologyServiceImpl implements TopologyService {
         if (request.accessErrorCount() != null) {
             existing.setAccessErrorCount(request.accessErrorCount());
         }
-        return DeviceDetails.from(saveDevice(existing));
+        NetworkDevice saved = saveDevice(existing);
+        publishTopologyChange("DEVICE", saved.getId(), saved.getStatus().name());
+        return DeviceDetails.from(saved);
     }
 
     @Override
@@ -426,7 +448,9 @@ public class TopologyServiceImpl implements TopologyService {
         if (request.accessErrorCount() != null) {
             device.setAccessErrorCount(request.accessErrorCount());
         }
-        return DeviceDetails.from(saveDevice(device));
+        NetworkDevice saved = saveDevice(device);
+        publishTopologyChange("DEVICE", saved.getId(), saved.getStatus().name());
+        return DeviceDetails.from(saved);
     }
 
     @Override
@@ -438,10 +462,12 @@ public class TopologyServiceImpl implements TopologyService {
                 ));
         if (hardDelete) {
             networkDeviceRepository.deleteById(id);
+            publishTopologyChange("DEVICE", id, "REMOVED");
             return;
         }
         device.setStatus(DeviceStatus.OFFLINE);
         saveDevice(device);
+        publishTopologyChange("DEVICE", id, DeviceStatus.OFFLINE.name());
     }
 
     @Override
@@ -451,6 +477,7 @@ public class TopologyServiceImpl implements TopologyService {
         NetworkLink link = buildNewLink(request, target);
         source.addLink(link);
         saveDevice(source);
+        publishTopologyChange("LINK", link.getLinkId(), link.getOperStatus());
         return LinkSummary.from(source.getId(), link);
     }
 
@@ -473,6 +500,7 @@ public class TopologyServiceImpl implements TopologyService {
             NetworkLink created = buildNewLink(request, target);
             source.addLink(created);
             saveDevice(source);
+            publishTopologyChange("LINK", created.getLinkId(), created.getOperStatus());
             return LinkSummary.from(source.getId(), created);
         }
 
@@ -501,6 +529,7 @@ public class TopologyServiceImpl implements TopologyService {
             existing.setIsBackup(request.isBackup());
         }
         saveDevice(source);
+        publishTopologyChange("LINK", existing.getLinkId(), existing.getOperStatus());
         return LinkSummary.from(source.getId(), existing);
     }
 
@@ -528,6 +557,7 @@ public class TopologyServiceImpl implements TopologyService {
             link.setTxPowerDbm(request.txPowerDbm());
         }
         saveDevice(source);
+        publishTopologyChange("LINK", link.getLinkId(), link.getOperStatus());
         return LinkSummary.from(source.getId(), link);
     }
 
@@ -558,6 +588,17 @@ public class TopologyServiceImpl implements TopologyService {
                 }
             }
         }
+        publishTopologyChange("LINK", linkId, hardDelete ? "REMOVED" : "DOWN");
+    }
+
+    private void publishTopologyChange(String targetType, String targetId, String status) {
+        if (eventPublisher == null || targetId == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                NocEventStreamService.EVENT_TOPOLOGY_UPDATED,
+                new NocStreamPayloads.TopologyChangeStreamPayload(targetType, targetId, status)
+        ));
     }
 
     private NetworkDevice buildNewDevice(CreateDeviceRequest request) {

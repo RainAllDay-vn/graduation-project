@@ -3,6 +3,7 @@ package com.gr2.noc.source.ingest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gr2.noc.incident.dto.create.CreateIncidentRequest;
+import com.gr2.noc.incident.dto.get.AlarmSummary;
 import com.gr2.noc.incident.dto.get.IncidentDetails;
 import com.gr2.noc.incident.dto.update.UpdateIncidentStatusRequest;
 import com.gr2.noc.incident.enums.IncidentStatus;
@@ -12,15 +13,20 @@ import com.gr2.noc.incident.model.Incident;
 import com.gr2.noc.incident.repository.AlarmRepository;
 import com.gr2.noc.incident.repository.IncidentRepository;
 import com.gr2.noc.incident.service.IncidentService;
+import com.gr2.noc.incident.stream.NocEventStreamService;
+import com.gr2.noc.incident.stream.NocStreamApplicationEvent;
+import com.gr2.noc.incident.stream.NocStreamPayloads;
 import com.gr2.noc.service.service.NetworkServiceService;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
 import com.gr2.noc.telemetry.enums.OperStatus;
 import com.gr2.noc.telemetry.service.TelemetryService;
 import com.gr2.noc.topology.dto.get.DeviceDetails;
 import com.gr2.noc.topology.service.TopologyService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -33,7 +39,6 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SourceIngestionService {
 
@@ -46,6 +51,41 @@ public class SourceIngestionService {
     private final TopologyService topologyService;
     private final NetworkServiceService networkServiceService;
     private final ObjectMapper objectMapper;
+    private final @Nullable ApplicationEventPublisher eventPublisher;
+
+    public SourceIngestionService(
+            TelemetryService telemetryService,
+            IncidentService incidentService,
+            IncidentRepository incidentRepository,
+            AlarmRepository alarmRepository,
+            TopologyService topologyService,
+            NetworkServiceService networkServiceService,
+            ObjectMapper objectMapper
+    ) {
+        this(telemetryService, incidentService, incidentRepository, alarmRepository,
+                topologyService, networkServiceService, objectMapper, null);
+    }
+
+    @Autowired
+    public SourceIngestionService(
+            TelemetryService telemetryService,
+            IncidentService incidentService,
+            IncidentRepository incidentRepository,
+            AlarmRepository alarmRepository,
+            TopologyService topologyService,
+            NetworkServiceService networkServiceService,
+            ObjectMapper objectMapper,
+            @Nullable ApplicationEventPublisher eventPublisher
+    ) {
+        this.telemetryService = telemetryService;
+        this.incidentService = incidentService;
+        this.incidentRepository = incidentRepository;
+        this.alarmRepository = alarmRepository;
+        this.topologyService = topologyService;
+        this.networkServiceService = networkServiceService;
+        this.objectMapper = objectMapper;
+        this.eventPublisher = eventPublisher;
+    }
 
     public IngestResult ingest(String rawJson) {
         if (rawJson == null || rawJson.isBlank()) {
@@ -265,7 +305,17 @@ public class SourceIngestionService {
                 .message(parsed.message())
                 .isCurrentIncident(parsed.isCurrentIncident())
                 .build();
-        alarmRepository.save(alarm);
+        Alarm saved = alarmRepository.save(alarm);
+        if (eventPublisher != null) {
+            Alarm persisted = saved != null ? saved : alarm;
+            eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                    NocEventStreamService.EVENT_ALARM_ADDED,
+                    new NocStreamPayloads.IncidentAlarmStreamPayload(
+                            incident.getId(),
+                            AlarmSummary.from(persisted)
+                    )
+            ));
+        }
         return IngestResult.success(1);
     }
 

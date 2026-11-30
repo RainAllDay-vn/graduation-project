@@ -14,7 +14,11 @@ import com.gr2.noc.incident.model.Alarm;
 import com.gr2.noc.incident.model.Incident;
 import com.gr2.noc.incident.repository.AlarmRepository;
 import com.gr2.noc.incident.repository.IncidentRepository;
+import com.gr2.noc.incident.stream.NocEventStreamService;
+import com.gr2.noc.incident.stream.NocStreamApplicationEvent;
+import com.gr2.noc.incident.stream.NocStreamPayloads;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +38,7 @@ public class IncidentServiceImpl implements IncidentService {
 
     private final IncidentRepository incidentRepository;
     private final AlarmRepository alarmRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public List<IncidentSummary> getIncidents(IncidentStatus status, Severity severity) {
@@ -93,6 +98,13 @@ public class IncidentServiceImpl implements IncidentService {
         }
 
         Incident saved = incidentRepository.save(incident);
+        eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                NocEventStreamService.EVENT_INCIDENT_CREATED,
+                new NocStreamPayloads.IncidentStreamPayload(
+                        NocEventStreamService.EVENT_INCIDENT_CREATED,
+                        IncidentSummary.from(saved)
+                )
+        ));
         return IncidentDetails.from(saved);
     }
 
@@ -115,6 +127,13 @@ public class IncidentServiceImpl implements IncidentService {
         }
 
         Incident saved = incidentRepository.save(incident);
+        eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                NocEventStreamService.EVENT_INCIDENT_UPDATED,
+                new NocStreamPayloads.IncidentStreamPayload(
+                        NocEventStreamService.EVENT_INCIDENT_UPDATED,
+                        IncidentSummary.from(saved)
+                )
+        ));
         return IncidentDetails.from(saved);
     }
 
@@ -147,6 +166,13 @@ public class IncidentServiceImpl implements IncidentService {
         Alarm alarm = buildAlarm(incident, request, new HashSet<>());
         Alarm saved = alarmRepository.save(alarm);
         incident.addAlarm(saved);
+        eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                NocEventStreamService.EVENT_ALARM_ADDED,
+                new NocStreamPayloads.IncidentAlarmStreamPayload(
+                        incident.getId(),
+                        AlarmSummary.from(saved)
+                )
+        ));
         return AlarmDetails.from(saved);
     }
 

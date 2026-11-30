@@ -1,5 +1,8 @@
 package com.gr2.noc.telemetry.service;
 
+import com.gr2.noc.incident.stream.NocEventStreamService;
+import com.gr2.noc.incident.stream.NocStreamApplicationEvent;
+import com.gr2.noc.incident.stream.NocStreamPayloads;
 import com.gr2.noc.telemetry.dto.create.RecordDeviceTelemetrySnapshotRequest;
 import com.gr2.noc.telemetry.dto.get.DeviceTelemetrySnapshotDetails;
 import com.gr2.noc.telemetry.dto.get.TelemetryMetricSeries;
@@ -7,6 +10,7 @@ import com.gr2.noc.telemetry.dto.get.TelemetryTimeseriesPointDetails;
 import com.gr2.noc.telemetry.model.DeviceTelemetrySnapshot;
 import com.gr2.noc.telemetry.repository.DeviceTelemetryRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +40,7 @@ public class TelemetryServiceImpl implements TelemetryService {
     );
 
     private final DeviceTelemetryRepository telemetryRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public DeviceTelemetrySnapshotDetails getLatestSnapshot(String deviceId) {
@@ -90,7 +95,12 @@ public class TelemetryServiceImpl implements TelemetryService {
         }
 
         DeviceTelemetrySnapshot saved = telemetryRepository.save(snapshot);
-        return DeviceTelemetrySnapshotDetails.from(saved);
+        DeviceTelemetrySnapshotDetails details = DeviceTelemetrySnapshotDetails.from(saved);
+        eventPublisher.publishEvent(new NocStreamApplicationEvent(
+                NocEventStreamService.EVENT_TELEMETRY_UPDATED,
+                new NocStreamPayloads.TelemetryStreamPayload(deviceId, details)
+        ));
+        return details;
     }
 
     private SnapshotMetricSpec resolveMetricSpec(String metricName) {

@@ -10,8 +10,10 @@ import com.gr2.noc.incident.dto.update.UpdateIncidentStatusRequest;
 import com.gr2.noc.incident.enums.IncidentStatus;
 import com.gr2.noc.incident.enums.Severity;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
@@ -30,6 +32,13 @@ public interface IncidentApi {
             @RequestParam(required = false) IncidentStatus status,
             @RequestParam(required = false) Severity severity
     );
+
+    /**
+     * Real-time Server-Sent Events (SSE) stream for live incident, alarm,
+     * topology status, and telemetry updates.
+     */
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    SseEmitter streamEvents();
 
     /**
      * Retrieve comprehensive details of an incident by ID.
