@@ -16,7 +16,7 @@ import {
   type DisplaySettings,
   DEFAULT_DISPLAY_SETTINGS,
 } from './sidebar'
-import type { KHopDistance, KHopFilterMode } from './canvas/egoNetwork'
+import type { KHopDistance } from './canvas/egoNetwork'
 
 export interface TopologyLeftSidebarProps {
   /** Optional ID of active incident (unlocks Timeline & Hypothesis tabs) */
@@ -74,12 +74,8 @@ export interface TopologyLeftSidebarProps {
   onDisplaySettingChange?: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void
   /** k-Hop radius distance (1, 2, or 3) */
   kHop?: KHopDistance
-  /** k-Hop filter mode ('ghost' or 'prune') */
-  filterMode?: KHopFilterMode
   /** Callback fired when user changes k-Hop */
   onKHopChange?: (kHop: KHopDistance) => void
-  /** Callback fired when user changes filter mode */
-  onFilterModeChange?: (mode: KHopFilterMode) => void
   /** Callback fired when user resets display settings to defaults */
   onResetDisplaySettings?: () => void
   /** Active tab override or initial tab */
@@ -124,10 +120,8 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
   onSelectDevice = () => {},
   displaySettings = DEFAULT_DISPLAY_SETTINGS,
   onDisplaySettingChange = () => {},
-  kHop = 3,
-  filterMode = 'ghost',
+  kHop = 1,
   onKHopChange,
-  onFilterModeChange,
   onResetDisplaySettings,
   initialTab,
   locale = 'vi',
@@ -213,9 +207,7 @@ export const TopologyLeftSidebar: React.FC<TopologyLeftSidebarProps> = ({
           settings={displaySettings}
           onSettingChange={onDisplaySettingChange}
           kHop={kHop}
-          filterMode={filterMode}
           onKHopChange={onKHopChange}
-          onFilterModeChange={onFilterModeChange}
           onResetDefaults={onResetDisplaySettings}
           locale={locale}
         />

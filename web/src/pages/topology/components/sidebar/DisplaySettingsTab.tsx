@@ -1,6 +1,6 @@
 import React from 'react'
 import { cn } from '@/lib/utils'
-import type { KHopDistance, KHopFilterMode } from '../canvas/egoNetwork'
+import type { KHopDistance } from '../canvas/egoNetwork'
 
 export interface DisplaySettings {
   /** Show the 5 horizontal stratified boundary boxes and tier titles */
@@ -24,9 +24,7 @@ export interface DisplaySettingsTabProps {
   settings: DisplaySettings
   onSettingChange: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void
   kHop?: KHopDistance
-  filterMode?: KHopFilterMode
   onKHopChange?: (kHop: KHopDistance) => void
-  onFilterModeChange?: (mode: KHopFilterMode) => void
   onResetDefaults?: () => void
   locale?: 'vi' | 'en'
   className?: string
@@ -39,10 +37,8 @@ export interface DisplaySettingsTabProps {
 export const DisplaySettingsTab: React.FC<DisplaySettingsTabProps> = ({
   settings,
   onSettingChange,
-  kHop = 3,
-  filterMode = 'ghost',
+  kHop = 1,
   onKHopChange,
-  onFilterModeChange,
   onResetDefaults,
   locale = 'vi',
   className,
@@ -171,43 +167,7 @@ export const DisplaySettingsTab: React.FC<DisplaySettingsTabProps> = ({
         </div>
       </div>
 
-      {/* 3. Section: Non-Focus Node Culling/Ghosting */}
-      <div className="space-y-2">
-        <div className="font-mono text-[9px] font-extrabold tracking-widest text-slate-500 dark:text-[#64748b] uppercase">
-          {isEn ? 'NON-FOCUS NODES' : 'NODE NGOÀI TIÊU ĐIỂM'}
-        </div>
-
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
-          <button
-            type="button"
-            data-testid="display-filter-ghost"
-            onClick={() => onFilterModeChange?.('ghost')}
-            className={cn(
-              'py-1 px-1.5 text-center font-mono text-[10px] font-bold rounded transition-all cursor-pointer',
-              filterMode === 'ghost'
-                ? 'bg-sky-500 text-white shadow-xs dark:bg-sky-400 dark:text-slate-950'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-            )}
-          >
-            {isEn ? 'Ghost (15%)' : 'Làm mờ (15%)'}
-          </button>
-          <button
-            type="button"
-            data-testid="display-filter-prune"
-            onClick={() => onFilterModeChange?.('prune')}
-            className={cn(
-              'py-1 px-1.5 text-center font-mono text-[10px] font-bold rounded transition-all cursor-pointer',
-              filterMode === 'prune'
-                ? 'bg-sky-500 text-white shadow-xs dark:bg-sky-400 dark:text-slate-950'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-            )}
-          >
-            {isEn ? 'Prune (0%)' : 'Ẩn hoàn toàn'}
-          </button>
-        </div>
-      </div>
-
-      {/* 4. Section: Reset Defaults Action */}
+      {/* 3. Section: Reset Defaults Action */}
       <div className="mt-auto pt-2">
         <button
           type="button"

@@ -14,9 +14,7 @@ from config import DEFAULT_GML_PATH, TierProfile
 
 REGIONS: tuple[dict[str, str], ...] = (
     {"name": "Miền Bắc - Hà Nội", "code": "HN", "site_prefix": "POP-HN", "subnet": "10.100"},
-    {"name": "Miền Bắc - Hải Phòng", "code": "HP", "site_prefix": "POP-HP", "subnet": "10.101"},
     {"name": "Miền Trung - Đà Nẵng", "code": "DN", "site_prefix": "POP-DN", "subnet": "10.102"},
-    {"name": "Miền Trung - Huế", "code": "HUE", "site_prefix": "POP-HUE", "subnet": "10.103"},
     {"name": "Miền Nam - TP. Hồ Chí Minh", "code": "HCM", "site_prefix": "POP-HCM", "subnet": "10.104"},
     {"name": "Miền Nam - Cần Thơ", "code": "CT", "site_prefix": "POP-CT", "subnet": "10.105"},
 )
@@ -264,21 +262,21 @@ def generate_topology(
         return dev
 
     # 1. Seed anchor infrastructure devices preserving demo IDs
-    hn, dn, hcm = REGIONS[0], REGIONS[2], REGIONS[4]
+    hn, dn, hcm = REGIONS[0], REGIONS[1], REGIONS[2]
     register(DeviceSpec("PEER-01", "VNIX Peering Router 01", "PEER", hn["name"], "POP-HN-01", "10.250.0.1", "Cisco ASR 9904"))
     register(DeviceSpec("IGW-01", "International Gateway 01", "IGW", hn["name"], "POP-HN-01", "10.250.1.1", "Juniper PTX10008"))
     register(DeviceSpec("CORE-01", "Core Router Hà Nội 01", "CORE", hn["name"], "POP-HN-01", "10.100.0.1", "Cisco ASR 9904"))
-    register(DeviceSpec("CORE-02", "Core Router Hà Nội 02", "CORE", hn["name"], "POP-HN-02", "10.100.0.2", "Cisco ASR 9904"))
+    register(DeviceSpec("CORE-02", "Core Router Hà Nội 02", "CORE", hn["name"], "POP-HN-01", "10.100.0.2", "Cisco ASR 9904"))
     register(DeviceSpec("CORE-DN-01", "Core Router Đà Nẵng 01", "CORE", dn["name"], "POP-DN-01", "10.102.0.1", "Cisco ASR 9904", status="DEGRADED", fault_kind="CONGESTION"))
     register(DeviceSpec("CORE-HCM-01", "Core Router Hồ Chí Minh 01", "CORE", hcm["name"], "POP-HCM-01", "10.104.0.1", "Cisco ASR 9904"))
 
-    register(DeviceSpec("SW-HN-02", "Aggregation Switch Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-02", "10.100.10.2", "Cisco ASR 9010", status="DEGRADED", fault_kind="OPTICS"))
+    register(DeviceSpec("SW-HN-02", "Aggregation Switch Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.2", "Cisco ASR 9010", status="DEGRADED", fault_kind="OPTICS"))
     register(DeviceSpec("AGG-01", "Aggregation Router Hà Nội 01", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.1", "Nokia 7750 SR"))
-    register(DeviceSpec("AGG-02", "Aggregation Router Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-02", "10.100.10.3", "Nokia 7750 SR"))
+    register(DeviceSpec("AGG-02", "Aggregation Router Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.3", "Nokia 7750 SR"))
     register(DeviceSpec("AGG-DN-01", "Aggregation Router Đà Nẵng 01", "AGGREGATION", dn["name"], "POP-DN-01", "10.102.10.1", "Nokia 7750 SR"))
     register(DeviceSpec("AGG-HCM-01", "Aggregation Router Hồ Chí Minh 01", "AGGREGATION", hcm["name"], "POP-HCM-01", "10.104.10.1", "Nokia 7750 SR"))
 
-    register(DeviceSpec("EXCH-HN-01", "Metro Exchange Cầu Giấy", "EXCHANGE", hn["name"], "POP-HN-02", "10.100.30.1", "Huawei NE40E"))
+    register(DeviceSpec("EXCH-HN-01", "Metro Exchange Cầu Giấy", "EXCHANGE", hn["name"], "POP-HN-01", "10.100.30.1", "Huawei NE40E"))
     register(DeviceSpec("EXCH-HN-02", "Metro Exchange Hoàn Kiếm", "EXCHANGE", hn["name"], "POP-HN-01", "10.100.30.2", "Huawei NE40E"))
 
     used_ips: set[str] = {d.ip_address for d in devices}

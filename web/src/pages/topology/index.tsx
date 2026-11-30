@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { BlastRadiusReport, DeviceSummary, LinkSummary } from '@/api/topology'
 import { getBlastRadius, getTopology } from '@/api/topology'
 import {
@@ -30,7 +30,7 @@ import {
 } from './components'
 import { type DisplaySettings, DEFAULT_DISPLAY_SETTINGS } from './components/sidebar'
 import type { NodeInspectorTab } from './components/inspector'
-import type { KHopDistance, KHopFilterMode } from './components/canvas/egoNetwork'
+import type { KHopDistance } from './components/canvas/egoNetwork'
 
 export interface TopologyPageProps {
   /** Optional override for active incident ID */
@@ -72,36 +72,35 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     ? initialFocusNodeId
     : searchParams.get('focusNodeId')
 
-  const kHopParam = searchParams.get('kHop')
-  const parsedKHop = kHopParam ? parseInt(kHopParam, 10) : NaN
-  const kHop = Number.isInteger(parsedKHop) && parsedKHop >= 1
-    ? (Math.min(parsedKHop, 3) as KHopDistance)
-    : undefined
+  // Interactive filter & navigation state driving backend topology refetching
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
+  const [rightInspectorTab, setRightInspectorTab] = useState<NodeInspectorTab>('identity')
+  const [selectedAlarmId, setSelectedAlarmId] = useState<string | null>(null)
+  const [selectedFaultCode, setSelectedFaultCode] = useState<string | null>(null)
+  const [selectedSite, setSelectedSite] = useState<string | null>(null)
+  const [kHopAnchorNodeId, setKHopAnchorNodeId] = useState<string | null>(null)
+  const canvasRef = useRef<TopologyCanvasHandle>(null)
+  const autoPannedIncidentRef = useRef<string | null>(null)
+  const lastPannedHypothesisRef = useRef<string | null>(null)
 
-  // 2. Fetch topology graph centered on focus node(s), incident epicenter, or default random node
-  const {
-    data: remoteData,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ['topology', 'graph', focusNodeId, incidentId, kHop],
-    queryFn: () =>
-      getTopology(
-        focusNodeId || incidentId
-          ? {
-              focusNodeIds: focusNodeId ? [focusNodeId] : undefined,
-              incidentId: incidentId || undefined,
-              kHop,
-            }
-          : undefined
-      ),
-    enabled: !mockData,
-    staleTime: 30000,
+  const [focusedNodeIds, setFocusedNodeIds] = useState<Set<string>>(() => {
+    const s = new Set<string>()
+    if (focusNodeId) s.add(focusNodeId)
+    return s
+  })
+  const [dismissedEpicenterKey, setDismissedEpicenterKey] = useState<string | null>(null)
+
+  const [currentKHop, setCurrentKHop] = useState<KHopDistance>(() => {
+    const p = searchParams.get('kHop')
+    const parsed = p ? parseInt(p, 10) : NaN
+    if (Number.isInteger(parsed) && parsed >= 1) {
+      return Math.min(parsed, 3) as KHopDistance
+    }
+    return 1
   })
 
-  // 2b. Fetch active incident details & blast radius in Incident Mode (Step 3.1 / §5.6)
+  // 2. Fetch active incident details & blast radius in Incident Mode (Step 3.1 / §5.6)
   const incidentQuery = useQuery({
     queryKey: ['incident', 'detail', incidentId],
     queryFn: () => getIncidentById(incidentId as string),
@@ -288,36 +287,6 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     },
   })
 
-  // Use provided mockData strictly for Storybook/tests; otherwise use remoteData from API
-  const nodes = useMemo(() => {
-    if (mockData) return mockData.nodes
-    return remoteData?.nodes ?? []
-  }, [mockData, remoteData])
-
-  const links = useMemo(() => {
-    if (mockData) return mockData.links
-    return remoteData?.links ?? []
-  }, [mockData, remoteData])
-
-  // 3. Selection & Inspection State (Stylebook §3.5)
-  // Single click: Selected device or link that controls the Inspector (Chapter 5)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
-  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
-  const [rightInspectorTab, setRightInspectorTab] = useState<NodeInspectorTab>('identity')
-  const [selectedAlarmId, setSelectedAlarmId] = useState<string | null>(null)
-  const [selectedFaultCode, setSelectedFaultCode] = useState<string | null>(null)
-  const canvasRef = useRef<TopologyCanvasHandle>(null)
-  const autoPannedIncidentRef = useRef<string | null>(null)
-
-  // Double click: Set of active beacon focus nodes (Stylebook §3.5: multiple beacons)
-  const [focusedNodeIds, setFocusedNodeIds] = useState<Set<string>>(() => {
-    const s = new Set<string>()
-    if (focusNodeId) s.add(focusNodeId)
-    return s
-  })
-  const [dismissedEpicenterKey, setDismissedEpicenterKey] = useState<string | null>(null)
-  const lastPannedHypothesisRef = useRef<string | null>(null)
-
   const incidentPrimaryDeviceId = incidentData?.primaryDeviceId
   const currentEpicenterKey =
     incidentId && incidentPrimaryDeviceId
@@ -337,10 +306,8 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
         : null,
     ].filter((id): id is string => Boolean(id))
 
-    return Array.from(new Set(candidates)).filter((id) =>
-      nodes.some((n) => n.id === id)
-    )
-  }, [incidentId, expandedHypothesisDetails, nodes])
+    return Array.from(new Set(candidates))
+  }, [incidentId, expandedHypothesisDetails])
 
   const effectiveFocusedNodeIds = useMemo(() => {
     const next = new Set(focusedNodeIds)
@@ -363,13 +330,83 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     currentEpicenterKey,
   ])
 
+  const activeFocusIds = useMemo(
+    () => Array.from(effectiveFocusedNodeIds).sort(),
+    [effectiveFocusedNodeIds]
+  )
+
+  // 2d. Fetch bounded topology subgraph from backend whenever focus node(s), k-Hop, or site change
+  const {
+    data: remoteData,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: [
+      'topology',
+      'graph',
+      incidentId ?? null,
+      activeFocusIds,
+      kHopAnchorNodeId ?? null,
+      currentKHop,
+      selectedSite ?? null,
+    ],
+    queryFn: () => {
+      const requestFocusIds =
+        activeFocusIds.length > 0
+          ? activeFocusIds
+          : kHopAnchorNodeId
+            ? [kHopAnchorNodeId]
+            : undefined
+
+      return getTopology({
+        focusNodeIds: requestFocusIds,
+        incidentId: incidentId || undefined,
+        kHop: currentKHop,
+        site: selectedSite || undefined,
+      })
+    },
+    enabled: !mockData,
+    placeholderData: keepPreviousData,
+    staleTime: 30000,
+  })
+
+  // Use provided mockData strictly for Storybook/tests; otherwise use remoteData from API
+  const nodes = useMemo(() => {
+    if (mockData) return mockData.nodes
+    return remoteData?.nodes ?? []
+  }, [mockData, remoteData])
+
+  const links = useMemo(() => {
+    if (mockData) return mockData.links
+    return remoteData?.links ?? []
+  }, [mockData, remoteData])
+
+  const availableSites = useMemo(() => {
+    if (mockData) {
+      const set = new Set<string>()
+      mockData.nodes.forEach((n) => {
+        if (n.site) set.add(n.site)
+      })
+      return Array.from(set).sort((a, b) => a.localeCompare(b))
+    }
+    return remoteData?.availableSites
+  }, [mockData, remoteData?.availableSites])
+
+  const visibleHypothesisFocusNodeIds = useMemo(
+    () => hypothesisFocusNodeIds.filter((id) => nodes.some((n) => n.id === id)),
+    [hypothesisFocusNodeIds, nodes]
+  )
+
   useEffect(() => {
-    if (expandedHypothesisId == null || hypothesisFocusNodeIds.length === 0) return
-    const panKey = `${expandedHypothesisId}:${hypothesisFocusNodeIds.join(',')}`
+    if (expandedHypothesisId == null || visibleHypothesisFocusNodeIds.length === 0) return
+    const panKey = `${expandedHypothesisId}:${visibleHypothesisFocusNodeIds.join(',')}`
     if (lastPannedHypothesisRef.current === panKey) return
     lastPannedHypothesisRef.current = panKey
-    canvasRef.current?.panToNode(hypothesisFocusNodeIds[0])
-  }, [expandedHypothesisId, hypothesisFocusNodeIds])
+    canvasRef.current?.panToNode(visibleHypothesisFocusNodeIds[0])
+  }, [expandedHypothesisId, visibleHypothesisFocusNodeIds])
 
   // Auto-pan canvas once to incident epicenter when incident details & graph load (Step 3.1)
   useEffect(() => {
@@ -386,15 +423,6 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
 
     return () => window.clearTimeout(timer)
   }, [incidentId, incidentData?.primaryDeviceId, nodes])
-  const [currentKHop, setCurrentKHop] = useState<KHopDistance>(() => {
-    const p = searchParams.get('kHop')
-    const parsed = p ? parseInt(p, 10) : NaN
-    if (Number.isInteger(parsed) && parsed >= 1) {
-      return Math.min(parsed, 3) as KHopDistance
-    }
-    return 3
-  })
-  const [currentFilterMode, setCurrentFilterMode] = useState<KHopFilterMode>('ghost')
 
   // Visual display toggles (Tab Hiển thị: Tier bands, centerlines, counts, port labels)
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS)
@@ -406,10 +434,31 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     setDisplaySettings((prev) => ({ ...prev, [key]: value }))
   }
 
+  const handleKHopChange = (newKHop: KHopDistance) => {
+    if (
+      activeFocusIds.length === 0 &&
+      !selectedSite &&
+      !incidentId &&
+      !kHopAnchorNodeId
+    ) {
+      const anchor = selectedNodeId || nodes[0]?.id || null
+      if (anchor) {
+        setKHopAnchorNodeId(anchor)
+      }
+    }
+    setCurrentKHop(newKHop)
+  }
+
+  const handleSiteClick = (site: string) => {
+    setKHopAnchorNodeId(null)
+    setSelectedSite((prev) => (prev === site ? null : site))
+  }
+
   const handleResetDisplaySettings = () => {
     setDisplaySettings(DEFAULT_DISPLAY_SETTINGS)
-    setCurrentKHop(3)
-    setCurrentFilterMode('ghost')
+    setCurrentKHop(1)
+    setSelectedSite(null)
+    setKHopAnchorNodeId(null)
   }
 
   const selectedNode = useMemo(
@@ -522,6 +571,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
 
   // Double click: Toggles beacon focus on / off (Stylebook §3.5: "Bấm đúp một node → beacon... Bấm đúp lại → biến mất")
   const handleFocusNode = (node: DeviceSummary) => {
+    setKHopAnchorNodeId(null)
     if (
       incidentId &&
       incidentData?.primaryDeviceId === node.id &&
@@ -552,6 +602,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
   }
 
   const handleClearFocus = () => {
+    setKHopAnchorNodeId(null)
     setFocusedNodeIds(new Set())
     if (currentEpicenterKey) {
       setDismissedEpicenterKey(currentEpicenterKey)
@@ -636,15 +687,24 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
           displaySettings={displaySettings}
           onDisplaySettingChange={handleDisplaySettingChange}
           kHop={currentKHop}
-          filterMode={currentFilterMode}
-          onKHopChange={setCurrentKHop}
-          onFilterModeChange={setCurrentFilterMode}
+          onKHopChange={handleKHopChange}
           onResetDisplaySettings={handleResetDisplaySettings}
           locale={locale}
         />
 
         {/* Center: Stratified 5-Tier Canvas Engine */}
         <main className="flex-1 h-full min-w-0 min-h-0 relative overflow-hidden bg-[#f8fafc] dark:bg-[#070a10]">
+          {isFetching && !isLoading && !mockData && (
+            <div
+              className="pointer-events-none absolute top-3.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1 rounded-full border border-sky-500/30 bg-white/90 dark:bg-[#0f172a]/90 backdrop-blur-sm shadow-sm"
+              data-testid="topology-refetching-pill"
+            >
+              <div className="w-3 h-3 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+              <span className="font-mono text-[10px] font-bold tracking-wider text-sky-700 dark:text-sky-300 uppercase">
+                {locale === 'en' ? 'UPDATING TOPOLOGY…' : 'ĐANG CẬP NHẬT TOPOLOGY…'}
+              </span>
+            </div>
+          )}
           {isLoading && !mockData ? (
             <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
               <div className="w-8 h-8 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
@@ -689,13 +749,15 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
               selectedNodeId={selectedNodeId || undefined}
               selectedLinkId={selectedLinkId || undefined}
               focusedNodeIds={Array.from(effectiveFocusedNodeIds)}
+              selectedSite={selectedSite}
+              availableSites={availableSites}
+              onSiteClick={handleSiteClick}
               blastRadiusLinkIds={blastRadiusLinkIds}
               blastRadiusReport={blastRadiusReport}
               isIncidentMode={Boolean(incidentId)}
               kHop={currentKHop}
-              filterMode={currentFilterMode}
-              onKHopChange={setCurrentKHop}
-              onFilterModeChange={setCurrentFilterMode}
+              filterMode="prune"
+              onKHopChange={handleKHopChange}
               onSelectNode={handleSelectNode}
               onFocusNode={handleFocusNode}
               onClearFocus={handleClearFocus}

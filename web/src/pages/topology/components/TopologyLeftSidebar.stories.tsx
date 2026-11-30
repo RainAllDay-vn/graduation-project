@@ -253,7 +253,6 @@ export const DisplayTabCustomToggled: Story = {
       showPortLabels: true,
     },
     kHop: 2,
-    filterMode: 'prune',
     locale: 'vi',
   },
   render: (args) => (

@@ -48,7 +48,7 @@ export function computeEgoNetwork(
   nodes: DeviceSummary[],
   links: LinkSummary[],
   kHop: KHopDistance = 3,
-  filterMode: KHopFilterMode = 'ghost'
+  filterMode: KHopFilterMode = 'prune'
 ): EgoNetworkResult {
   const nodeDistances = new Map<string, number>()
   const reachableNodeIds = new Set<string>()

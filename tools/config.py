@@ -53,7 +53,7 @@ class TierProfile:
 
 TIER_B_PROFILE = TierProfile(
     name="tier-b",
-    sites_per_region=4,
+    sites_per_region=1,
     peer_count=8,
     igw_count=12,
     core_count=24,

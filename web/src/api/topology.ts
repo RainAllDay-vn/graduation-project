@@ -43,6 +43,7 @@ export interface LinkSummary {
 export interface TopologyGraph {
   nodes: DeviceSummary[]
   links: LinkSummary[]
+  availableSites?: string[]
 }
 
 export interface DeviceDetails extends DeviceSummary {
@@ -63,7 +64,7 @@ export interface GetTopologyParams {
   /** k-hop radius (1–3; server caps at 3) */
   kHop?: number
   maxNodes?: number
-  region?: string
+  site?: string
 }
 
 export interface SearchDevicesParams {
@@ -89,7 +90,13 @@ export interface DeviceDirectoryPage {
  * (incidentId or focusNodeIds), or a random node when no filter is provided.
  */
 export async function getTopology(params?: GetTopologyParams): Promise<TopologyGraph> {
-  const response = await apiClient.get<TopologyGraph>('/topology', { params })
+  const queryParams = params
+    ? {
+        ...params,
+        focusNodeIds: params.focusNodeIds?.length ? params.focusNodeIds.join(',') : undefined,
+      }
+    : undefined
+  const response = await apiClient.get<TopologyGraph>('/topology', { params: queryParams })
   return response.data
 }
 

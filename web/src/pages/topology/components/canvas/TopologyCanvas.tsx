@@ -45,8 +45,8 @@ export interface TopologyCanvasProps {
   kHop?: KHopDistance
   filterMode?: KHopFilterMode
   onKHopChange?: (kHop: KHopDistance) => void
-  onFilterModeChange?: (mode: KHopFilterMode) => void
   selectedSite?: string | null
+  availableSites?: string[]
   onSiteClick?: (site: string) => void
   selectedNodeId?: string
   centerNodeId?: string | null
@@ -105,10 +105,10 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
   lod = 'auto',
   lodThreshold = 0.8,
   kHop: externalKHop,
-  filterMode: externalFilterMode = 'ghost',
+  filterMode: externalFilterMode = 'prune',
   onKHopChange: externalOnKHopChange,
-  onFilterModeChange: externalOnFilterModeChange,
   selectedSite: externalSelectedSite,
+  availableSites,
   onSiteClick: externalOnSiteClick,
   selectedNodeId,
   centerNodeId,
@@ -158,8 +158,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
     if (focusNodeId) s.add(focusNodeId)
     return s
   })
-  const [internalKHop, setInternalKHop] = useState<KHopDistance>(externalKHop ?? 2)
-  const [internalFilterMode, setInternalFilterMode] = useState<KHopFilterMode>(externalFilterMode)
+  const [internalKHop, setInternalKHop] = useState<KHopDistance>(externalKHop ?? 1)
 
   const activeHoveredNodeId = externalHoveredNodeId ?? internalHoveredNodeId
   const activeHoveredLinkId = externalHoveredLinkId ?? internalHoveredLinkId
@@ -189,21 +188,13 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
   }, [focusedNodeIds, focusNodeId, internalFocusedNodeIds])
 
   const activeKHop = externalKHop !== undefined ? externalKHop : internalKHop
-  const activeFilterMode = externalFilterMode !== undefined ? externalFilterMode : internalFilterMode
+  const activeFilterMode = externalFilterMode
 
   const handleKHopChange = (newKHop: KHopDistance) => {
     if (externalOnKHopChange) {
       externalOnKHopChange(newKHop)
     } else {
       setInternalKHop(newKHop)
-    }
-  }
-
-  const handleFilterModeChange = (newMode: KHopFilterMode) => {
-    if (externalOnFilterModeChange) {
-      externalOnFilterModeChange(newMode)
-    } else {
-      setInternalFilterMode(newMode)
     }
   }
 
@@ -237,10 +228,15 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
   }, [nodes])
 
   const legendSites = useMemo(() => {
-    const uniqueSites = Object.keys(siteCounts)
+    const siteSet = new Set<string>(availableSites ?? [])
+    Object.keys(siteCounts).forEach((s) => siteSet.add(s))
+    if (activeSelectedSite) {
+      siteSet.add(activeSelectedSite)
+    }
+    const uniqueSites = Array.from(siteSet)
     if (uniqueSites.length === 0) return undefined
     return uniqueSites.sort((a, b) => a.localeCompare(b))
-  }, [siteCounts])
+  }, [availableSites, siteCounts, activeSelectedSite])
 
   // Derive dimmed nodes based on active site quick-focus (Stylebook §4.4) & BFS Ego-Network (Stylebook §3.5)
   const effectiveDimmedNodeIds = useMemo(() => {
@@ -722,9 +718,7 @@ export const TopologyCanvas = forwardRef<TopologyCanvasHandle, TopologyCanvasPro
         <KHopControls
           focusNodeIds={activeFocusedNodeIds}
           kHop={activeKHop}
-          filterMode={activeFilterMode}
           onKHopChange={handleKHopChange}
-          onFilterModeChange={handleFilterModeChange}
           onClearFocus={handleClearFocus}
           locale={locale}
         />
