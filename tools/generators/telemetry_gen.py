@@ -52,13 +52,6 @@ def _device_baselines(dev: DeviceSpec, rng: random.Random) -> tuple[float, float
     return cpu_base, mem_base, temp_base, load_base, routes_learned, routes_used, uptime_base
 
 
-_ANCHOR_TELEMETRY_TARGETS: dict[str, tuple[str, int, float, int, int, float, float, float]] = {
-    # dev_id: (oper_status, latest_uptime_sec, load, routes_learned, routes_used, cpu, mem, temp)
-    "SW-HN-02": ("DEGRADED", 3636000, 34.0, 1284, 976, 78.5, 62.1, 52.0),
-    "CORE-DN-01": ("DEGRADED", 7800000, 94.2, 4510, 4120, 45.0, 58.3, 44.0),
-}
-
-
 def iter_snapshot_batches(
     devices: list[DeviceSpec],
     profile: TierProfile,
@@ -77,12 +70,6 @@ def iter_snapshot_batches(
 
     for dev_idx, dev in enumerate(devices):
         cpu_base, mem_base, temp_base, load_base, r_learned, r_used, uptime_base = _device_baselines(dev, rng)
-        anchor_target = _ANCHOR_TELEMETRY_TARGETS.get(dev.id)
-        if anchor_target is not None:
-            _, target_uptime, _, target_rl, target_ru, _, _, _ = anchor_target
-            r_learned = target_rl
-            r_used = target_ru
-            uptime_base = max(0, target_uptime - (steps - 1) * interval_sec)
         phase = (dev_idx % 12) * 0.25
 
         for step in range(steps):
@@ -104,14 +91,7 @@ def iter_snapshot_batches(
                 progress = (step - fault_start_step) / max(1, fault_window_steps - 1)
                 is_critical = dev.status == "CRITICAL"
 
-                if anchor_target is not None:
-                    t_status, _, t_load, _, _, t_cpu, t_mem, t_temp = anchor_target
-                    cpu = cpu * (1.0 - progress) + t_cpu * progress
-                    mem = mem * (1.0 - progress) + t_mem * progress
-                    temp = temp * (1.0 - progress) + t_temp * progress
-                    load = load * (1.0 - progress) + t_load * progress
-                    oper_status = t_status if progress > 0.1 else "UP"
-                elif dev.fault_kind == "OPTICS":
+                if dev.fault_kind == "OPTICS":
                     temp += (14.0 + 8.0 * progress) if is_critical else (7.0 + 5.0 * progress)
                     cpu = max(cpu, 84.0 + 11.0 * progress) if is_critical else cpu + 16.0 * progress
                     load = max(load, 75.0 + 10.0 * progress) if is_critical else load

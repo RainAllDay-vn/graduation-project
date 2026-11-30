@@ -267,10 +267,10 @@ def generate_topology(
     register(DeviceSpec("IGW-01", "International Gateway 01", "IGW", hn["name"], "POP-HN-01", "10.250.1.1", "Juniper PTX10008"))
     register(DeviceSpec("CORE-01", "Core Router Hà Nội 01", "CORE", hn["name"], "POP-HN-01", "10.100.0.1", "Cisco ASR 9904"))
     register(DeviceSpec("CORE-02", "Core Router Hà Nội 02", "CORE", hn["name"], "POP-HN-01", "10.100.0.2", "Cisco ASR 9904"))
-    register(DeviceSpec("CORE-DN-01", "Core Router Đà Nẵng 01", "CORE", dn["name"], "POP-DN-01", "10.102.0.1", "Cisco ASR 9904", status="DEGRADED", fault_kind="CONGESTION"))
+    register(DeviceSpec("CORE-DN-01", "Core Router Đà Nẵng 01", "CORE", dn["name"], "POP-DN-01", "10.102.0.1", "Cisco ASR 9904"))
     register(DeviceSpec("CORE-HCM-01", "Core Router Hồ Chí Minh 01", "CORE", hcm["name"], "POP-HCM-01", "10.104.0.1", "Cisco ASR 9904"))
 
-    register(DeviceSpec("SW-HN-02", "Aggregation Switch Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.2", "Cisco ASR 9010", status="DEGRADED", fault_kind="OPTICS"))
+    register(DeviceSpec("SW-HN-02", "Aggregation Switch Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.2", "Cisco ASR 9010"))
     register(DeviceSpec("AGG-01", "Aggregation Router Hà Nội 01", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.1", "Nokia 7750 SR"))
     register(DeviceSpec("AGG-02", "Aggregation Router Hà Nội 02", "AGGREGATION", hn["name"], "POP-HN-01", "10.100.10.3", "Nokia 7750 SR"))
     register(DeviceSpec("AGG-DN-01", "Aggregation Router Đà Nẵng 01", "AGGREGATION", dn["name"], "POP-DN-01", "10.102.10.1", "Nokia 7750 SR"))
@@ -357,27 +357,7 @@ def generate_topology(
             register(DeviceSpec(dev_id, name, layer, reg["name"], site, ip_addr, model))
             seq += 1
 
-    # 3. Assign realistic fault states (~5-6% non-ACTIVE across non-anchor nodes)
-    non_anchor_pool = [
-        d for d in devices
-        if d.id not in {"PEER-01", "IGW-01", "CORE-01", "CORE-02", "CORE-DN-01", "CORE-HCM-01", "SW-HN-02", "AGG-01", "AGG-02", "AGG-DN-01", "AGG-HCM-01", "EXCH-HN-01", "EXCH-HN-02"}
-    ]
-    rng.shuffle(non_anchor_pool)
-    degraded_count = max(1, int(len(devices) * 0.04))
-    critical_count = max(1, int(len(devices) * 0.015))
-    offline_count = max(1, int(len(devices) * 0.005))
-
-    for dev in non_anchor_pool[:degraded_count]:
-        dev.status = "DEGRADED"
-        dev.fault_kind = rng.choice(["OPTICS", "CONGESTION", "CPU"])
-    offset = degraded_count
-    for dev in non_anchor_pool[offset : offset + critical_count]:
-        dev.status = "CRITICAL"
-        dev.fault_kind = rng.choice(["OPTICS", "CPU"])
-    offset += critical_count
-    for dev in non_anchor_pool[offset : offset + offline_count]:
-        dev.status = "OFFLINE"
-        dev.fault_kind = "OFFLINE"
+    # 3. Healthy baseline: all devices remain ACTIVE with no injected warnings/faults
 
     # 4. Build top-down links (PEER -> IGW -> CORE -> AGGREGATION -> EXCHANGE -> ACCESS)
     links: list[LinkSpec] = []
@@ -428,10 +408,10 @@ def generate_topology(
         device_map["CORE-02"],
         device_map["SW-HN-02"],
         capacity_gbps=100,
-        oper_status="DEGRADED",
-        rx_power_dbm=-24.2,
-        tx_power_dbm=1.2,
-        utilization_percent=78.5,
+        oper_status="UP",
+        rx_power_dbm=-11.8,
+        tx_power_dbm=1.5,
+        utilization_percent=42.0,
         is_backup=False,
     )
     mk_link(
@@ -449,7 +429,7 @@ def generate_topology(
     mk_link("LINK-CORE-01-IGW-01", device_map["IGW-01"], device_map["CORE-01"], capacity_gbps=100, oper_status="UP", rx_power_dbm=-11.0, tx_power_dbm=1.8, utilization_percent=62.0, is_backup=False)
     mk_link("LINK-IGW-01-PEER-01", device_map["PEER-01"], device_map["IGW-01"], link_type="LOGICAL_IP", capacity_gbps=100, oper_status="UP", rx_power_dbm=None, tx_power_dbm=None, utilization_percent=45.0, is_backup=False)
 
-    op, rx, tx, util = derive_link_health(device_map["CORE-02"], device_map["CORE-DN-01"], base_util=41.2, force_congestion=True)
+    op, rx, tx, util = derive_link_health(device_map["CORE-02"], device_map["CORE-DN-01"], base_util=41.2)
     mk_link("LINK-CORE-02-CORE-DN-01", device_map["CORE-02"], device_map["CORE-DN-01"], capacity_gbps=100, oper_status=op, rx_power_dbm=rx, tx_power_dbm=tx, utilization_percent=util, is_backup=False)
     mk_link("LINK-SW-HN-02-EXCH-HN-01", device_map["SW-HN-02"], device_map["EXCH-HN-01"], capacity_gbps=40, oper_status="UP", rx_power_dbm=-13.0, tx_power_dbm=0.5, utilization_percent=50.0, is_backup=False)
     mk_link("LINK-AGG-02-EXCH-HN-01", device_map["AGG-02"], device_map["EXCH-HN-01"], capacity_gbps=40, oper_status="UP", rx_power_dbm=-12.6, tx_power_dbm=0.7, utilization_percent=7.2, is_backup=True)
