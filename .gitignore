@@ -26,3 +26,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# NOC tools transient demo state
+tools/.demo_state.json

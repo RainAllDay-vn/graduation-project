@@ -112,3 +112,31 @@ class DbSettings:
             neo4j_user=os.environ.get("NEO4J_USERNAME", "neo4j"),
             neo4j_password=os.environ.get("NEO4J_PASSWORD", "password123"),
         )
+
+
+@dataclass(frozen=True)
+class DemoSettings:
+    """Connection settings for triggering the live incident demo via backend API + RabbitMQ."""
+
+    server_url: str
+    auth_email: str
+    auth_password: str
+    rmq_host: str
+    rmq_port: int
+    rmq_user: str
+    rmq_password: str
+    rmq_exchange: str = "noc.sources"
+    rmq_routing_key: str = "demo.incident"
+
+    @classmethod
+    def from_env(cls, server_url_override: str | None = None) -> "DemoSettings":
+        base_url = (server_url_override or os.environ.get("NOC_SERVER_URL", "http://localhost:8080")).strip()
+        return cls(
+            server_url=base_url.rstrip("/"),
+            auth_email=os.environ.get("NOC_DEMO_EMAIL", "engineer@noc.local").strip(),
+            auth_password=os.environ.get("NOC_DEMO_PASSWORD", "password123"),
+            rmq_host=os.environ.get("RABBITMQ_HOST", "localhost").strip(),
+            rmq_port=int(os.environ.get("RABBITMQ_PORT", "5672")),
+            rmq_user=os.environ.get("RABBITMQ_USERNAME", "guest").strip(),
+            rmq_password=os.environ.get("RABBITMQ_PASSWORD", "guest"),
+        )

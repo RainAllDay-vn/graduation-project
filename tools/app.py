@@ -18,8 +18,9 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
 
+from actions.demo import run_demo_reset, run_live_demo
 from actions.reseed import run_reseed
-from config import DEFAULT_GML_PATH, TIER_B_PROFILE, DbSettings
+from config import DEFAULT_GML_PATH, TIER_B_PROFILE, DbSettings, DemoSettings
 
 
 @dataclass(frozen=True)
@@ -95,8 +96,55 @@ def _action_reseed(console: Console, settings: DbSettings) -> None:
             console.print(f"\n[bold red]Error:[/bold red] {exc}\n")
 
 
+def _action_demo(console: Console, _settings: DbSettings) -> None:
+    console.print()
+    demo_settings = DemoSettings.from_env()
+    console.print(
+        f"[bold cyan]Starting live incident demo[/bold cyan] "
+        f"[dim](server={demo_settings.server_url}, rabbitmq={demo_settings.rmq_host}:{demo_settings.rmq_port})[/dim]"
+    )
+
+    def on_log(msg: str) -> None:
+        console.print(f"  {msg}")
+
+    try:
+        result = run_live_demo(settings=demo_settings, log_cb=on_log)
+        console.print(
+            f"\n[bold green]Demo cascade delivered in {result.elapsed_seconds:.2f}s[/bold green] — "
+            f"Incident [bold]{result.incident_id}[/bold] on {result.primary_device} "
+            f"(link {result.link_id}, peer {result.upstream_device}, {result.messages_published} MQ events).\n"
+        )
+    except Exception as exc:
+        console.print(f"\n[bold red]Error:[/bold red] {exc}\n")
+
+
+def _action_reset_demo(console: Console, _settings: DbSettings) -> None:
+    console.print()
+    demo_settings = DemoSettings.from_env()
+    console.print(
+        f"[bold cyan]Resetting demo state[/bold cyan] "
+        f"[dim](server={demo_settings.server_url}, rabbitmq={demo_settings.rmq_host}:{demo_settings.rmq_port})[/dim]"
+    )
+
+    def on_log(msg: str) -> None:
+        console.print(f"  {msg}")
+
+    try:
+        result = run_demo_reset(settings=demo_settings, log_cb=on_log)
+        console.print(
+            f"\n[bold green]Demo reset published[/bold green] — "
+            f"{len(result.resolved_incidents)} incident(s) resolved, "
+            f"{len(result.restored_links)} link(s) UP, "
+            f"{len(result.restored_devices)} device(s) ACTIVE.\n"
+        )
+    except Exception as exc:
+        console.print(f"\n[bold red]Error:[/bold red] {exc}\n")
+
+
 MENU_OPTIONS: list[MenuOption] = [
     MenuOption("1", "Reseed Database (Clear & Seed)", _action_reseed),
+    MenuOption("2", "Start Live Incident Demo (Staged Fiber Cut)", _action_demo),
+    MenuOption("3", "Reset Demo State (Restore 100% Healthy)", _action_reset_demo),
 ]
 
 
@@ -138,9 +186,14 @@ def run_tui() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="NOC Helper TUI")
     parser.add_argument("--reseed", action="store_true", help="Run clear & Tier B seed headlessly and exit.")
+    parser.add_argument("--demo", action="store_true", help="Trigger staged live incident demo via RabbitMQ and exit.")
+    parser.add_argument("--reset-demo", action="store_true", help="Resolve active demo incidents and restore healthy state.")
     parser.add_argument("--backbone", choices=("synthetic", "gml"), default="synthetic")
     parser.add_argument("--gml-path", type=Path, default=DEFAULT_GML_PATH)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--site", type=str, default="POP-HN-01", help="Preferred POP site for live demo target.")
+    parser.add_argument("--step-delay", type=float, default=3.0, help="Delay in seconds between demo stages.")
+    parser.add_argument("--server-url", type=str, default=None, help="Override NOC backend base URL.")
     args = parser.parse_args()
 
     if args.reseed:
@@ -149,6 +202,24 @@ def main() -> int:
             seed=args.seed,
             backbone=args.backbone,
             gml_path=args.gml_path,
+            log_cb=print,
+        )
+        return 0
+
+    if args.demo:
+        demo_settings = DemoSettings.from_env(server_url_override=args.server_url)
+        run_live_demo(
+            settings=demo_settings,
+            preferred_site=args.site,
+            step_delay=args.step_delay,
+            log_cb=print,
+        )
+        return 0
+
+    if args.reset_demo:
+        demo_settings = DemoSettings.from_env(server_url_override=args.server_url)
+        run_demo_reset(
+            settings=demo_settings,
             log_cb=print,
         )
         return 0
