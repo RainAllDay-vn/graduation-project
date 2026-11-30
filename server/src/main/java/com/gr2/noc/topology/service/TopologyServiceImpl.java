@@ -97,6 +97,11 @@ public class TopologyServiceImpl implements TopologyService {
     }
 
     @Override
+    public DeviceDirectoryPage getNodes(String search, int page, int size) {
+        return searchDevices(search, null, null, null, page, size);
+    }
+
+    @Override
     public List<LinkSummary> getLinks() {
         List<LinkSummary> links = new ArrayList<>();
         for (NetworkDevice device : getAllDevices()) {

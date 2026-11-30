@@ -108,6 +108,22 @@ export async function searchDevices(params?: SearchDevicesParams): Promise<Devic
   return response.data
 }
 
+export interface GetTopologyNodesParams {
+  search?: string
+  page?: number
+  size?: number
+}
+
+/**
+ * Paged topology nodes ordered by device ID with case-insensitive search (device ID or name).
+ */
+export async function getTopologyNodes(
+  params?: GetTopologyNodesParams
+): Promise<DeviceDirectoryPage> {
+  const response = await apiClient.get<DeviceDirectoryPage>('/topology/nodes', { params })
+  return response.data
+}
+
 /**
  * Retrieve all network links in the topology.
  */

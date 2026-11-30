@@ -483,6 +483,51 @@ class TopologyControllerIntegrationTest {
     }
 
     @Nested
+    @DisplayName("GET /api/topology/nodes")
+    class GetNodesTests {
+
+        @Test
+        @DisplayName("Should return paged topology nodes ordered by id and support search on id or name")
+        void shouldReturnPagedNodesAndSupportSearch() throws Exception {
+            CreateDeviceRequest extra = CreateDeviceRequest.builder()
+                    .id("NODE-ALPHA-01")
+                    .name("Hanoi Edge Gateway")
+                    .layer(DeviceLayer.EXCHANGE)
+                    .region("Miền Bắc")
+                    .site("POP-01")
+                    .build();
+            mockMvc.perform(post("/api/topology/devices")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(extra)))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(get("/api/topology/nodes")
+                            .param("page", "1")
+                            .param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.page", is(1)))
+                    .andExpect(jsonPath("$.size", is(2)))
+                    .andExpect(jsonPath("$.totalElements", is(5)))
+                    .andExpect(jsonPath("$.totalPages", is(3)))
+                    .andExpect(jsonPath("$.content[*].id", contains("TEST-CORE-01", "TEST-CORE-02")));
+
+            // Match by device id (case-insensitive)
+            mockMvc.perform(get("/api/topology/nodes")
+                            .param("search", "alpha"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements", is(1)))
+                    .andExpect(jsonPath("$.content[*].id", contains("NODE-ALPHA-01")));
+
+            // Match by device name (case-insensitive)
+            mockMvc.perform(get("/api/topology/nodes")
+                            .param("search", "gateway"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements", is(1)))
+                    .andExpect(jsonPath("$.content[*].id", contains("NODE-ALPHA-01")));
+        }
+    }
+
+    @Nested
     @DisplayName("GET /api/topology/links")
     class GetLinksTests {
 

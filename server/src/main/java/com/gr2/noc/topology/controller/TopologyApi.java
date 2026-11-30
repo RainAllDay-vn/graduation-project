@@ -66,6 +66,16 @@ public interface TopologyApi {
     );
 
     /**
+     * Paged topology nodes ordered by device id with case-insensitive search (device id or name).
+     */
+    @GetMapping("/nodes")
+    ResponseEntity<DeviceDirectoryPage> getNodes(
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    );
+
+    /**
      * Retrieve all network links in the topology (source endpoint view).
      */
     @GetMapping("/links")

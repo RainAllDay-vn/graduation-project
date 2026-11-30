@@ -42,6 +42,11 @@ public class TopologyController implements TopologyApi {
     }
 
     @Override
+    public ResponseEntity<DeviceDirectoryPage> getNodes(String search, int page, int size) {
+        return ResponseEntity.ok(topologyService.getNodes(search, page, size));
+    }
+
+    @Override
     public ResponseEntity<List<LinkSummary>> getLinks() {
         return ResponseEntity.ok(topologyService.getLinks());
     }

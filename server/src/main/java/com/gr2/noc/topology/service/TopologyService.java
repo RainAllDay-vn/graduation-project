@@ -24,6 +24,8 @@ public interface TopologyService {
     DeviceDirectoryPage searchDevices(String search, DeviceLayer layer, DeviceStatus status, String region,
                                       int page, int size);
 
+    DeviceDirectoryPage getNodes(String search, int page, int size);
+
     List<LinkSummary> getLinks();
 
     DeviceDetails getDeviceById(String id);
