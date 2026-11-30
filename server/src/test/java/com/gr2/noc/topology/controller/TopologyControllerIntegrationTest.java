@@ -187,22 +187,32 @@ class TopologyControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("Should choose a random node as focus node when no filter info is provided")
-        void shouldChooseRandomFocusNodeWhenNoFilterProvided() throws Exception {
-            mockMvc.perform(get("/api/topology"))
-                    .andExpect(status().isOk())
-                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                    .andExpect(jsonPath("$.nodes", hasSize(greaterThanOrEqualTo(1))))
-                    .andExpect(jsonPath("$.nodes[*].id",
-                            hasItem(anyOf(is("TEST-CORE-01"), is("TEST-AGG-01"), is("TEST-EXCH-01"), is("TEST-CORE-02")))));
+        @DisplayName("Should return 400 Bad Request when kHop is missing or invalid")
+        void shouldReturn400WhenKHopMissingOrInvalid() throws Exception {
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "TEST-AGG-01"))
+                    .andExpect(status().isBadRequest());
+
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "TEST-AGG-01")
+                            .param("kHop", "0"))
+                    .andExpect(status().isBadRequest());
         }
 
         @Test
-        @DisplayName("Should return empty graph when no filter info is provided and topology has no devices")
-        void shouldReturnEmptyGraphWhenNoDevicesAndNoFilter() throws Exception {
-            topologyService.clearAll();
+        @DisplayName("Should return 400 Bad Request when no focusNodeIds, incidentId, or site is provided")
+        void shouldReturn400WhenNoTargetProvided() throws Exception {
+            mockMvc.perform(get("/api/topology")
+                            .param("kHop", "1"))
+                    .andExpect(status().isBadRequest());
+        }
 
-            mockMvc.perform(get("/api/topology"))
+        @Test
+        @DisplayName("Should return empty graph when site has no matching devices")
+        void shouldReturnEmptyGraphWhenSiteHasNoMatchingDevices() throws Exception {
+            mockMvc.perform(get("/api/topology")
+                            .param("site", "UNKNOWN-SITE")
+                            .param("kHop", "1"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes", hasSize(0)))
                     .andExpect(jsonPath("$.links", hasSize(0)));
@@ -211,7 +221,9 @@ class TopologyControllerIntegrationTest {
         @Test
         @DisplayName("Should return 404 Not Found when focusNodeId does not exist")
         void shouldReturn404WhenFocusNodeNotFound() throws Exception {
-            mockMvc.perform(get("/api/topology").param("focusNodeIds", "NON-EXISTENT"))
+            mockMvc.perform(get("/api/topology")
+                            .param("focusNodeIds", "NON-EXISTENT")
+                            .param("kHop", "1"))
                     .andExpect(status().isNotFound());
         }
 
@@ -238,7 +250,9 @@ class TopologyControllerIntegrationTest {
         @Test
         @DisplayName("Should return 404 Not Found when incidentId does not exist")
         void shouldReturn404WhenIncidentNotFound() throws Exception {
-            mockMvc.perform(get("/api/topology").param("incidentId", "NON-EXISTENT-INCIDENT"))
+            mockMvc.perform(get("/api/topology")
+                            .param("incidentId", "NON-EXISTENT-INCIDENT")
+                            .param("kHop", "1"))
                     .andExpect(status().isNotFound());
         }
 
@@ -281,6 +295,7 @@ class TopologyControllerIntegrationTest {
 
             mockMvc.perform(get("/api/topology")
                             .param("focusNodeIds", "SUB-CAP-ROOT")
+                            .param("kHop", "1")
                             .param("maxNodes", "500"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes", hasSize(50)))
@@ -288,7 +303,7 @@ class TopologyControllerIntegrationTest {
         }
 
         @Test
-        @DisplayName("Should cap kHop at 3 hops even when kHop exceeds 3 or is omitted")
+        @DisplayName("Should cap kHop at 3 hops when kHop exceeds 3")
         void shouldCapKHopAt3Hops() throws Exception {
             for (int i = 0; i <= 4; i++) {
                 topologyService.createDevice(CreateDeviceRequest.builder()
@@ -314,13 +329,6 @@ class TopologyControllerIntegrationTest {
                     .andExpect(jsonPath("$.nodes[*].id",
                             hasItems("KHOP-CHAIN-0", "KHOP-CHAIN-1", "KHOP-CHAIN-2", "KHOP-CHAIN-3")))
                     .andExpect(jsonPath("$.nodes[*].id", not(hasItem("KHOP-CHAIN-4"))));
-
-            mockMvc.perform(get("/api/topology")
-                            .param("focusNodeIds", "KHOP-CHAIN-0"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.nodes[*].id",
-                            hasItems("KHOP-CHAIN-0", "KHOP-CHAIN-1", "KHOP-CHAIN-2", "KHOP-CHAIN-3")))
-                    .andExpect(jsonPath("$.nodes[*].id", not(hasItem("KHOP-CHAIN-4"))));
         }
 
         @Test
@@ -339,7 +347,8 @@ class TopologyControllerIntegrationTest {
         @DisplayName("Should filter topology by site when no focusNodeIds is provided and expose availableSites")
         void shouldFilterTopologyBySiteWithoutFocusNodes() throws Exception {
             mockMvc.perform(get("/api/topology")
-                            .param("site", "POP-01"))
+                            .param("site", "POP-01")
+                            .param("kHop", "1"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nodes[*].id", hasItems("TEST-CORE-01", "TEST-AGG-01")))
                     .andExpect(jsonPath("$.nodes[*].id", not(hasItem("TEST-EXCH-01"))))

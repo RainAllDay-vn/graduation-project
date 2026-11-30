@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { BlastRadiusReport, DeviceSummary, LinkSummary } from '@/api/topology'
-import { getBlastRadius, getTopology } from '@/api/topology'
+import { getBlastRadius, getTopology, getTopologyNodes } from '@/api/topology'
 import {
   getIncidentById,
   updateIncidentStatus,
@@ -335,43 +335,86 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
     [effectiveFocusedNodeIds]
   )
 
+  const needsDefaultTarget =
+    !mockData &&
+    !incidentId &&
+    activeFocusIds.length === 0 &&
+    !kHopAnchorNodeId &&
+    !selectedSite
+
+  const defaultTargetQuery = useQuery({
+    queryKey: ['topology', 'default-target'],
+    queryFn: async (): Promise<{ site?: string; focusNodeId?: string } | null> => {
+      const countPage = await getTopologyNodes({ page: 0, size: 1 })
+      if (countPage.totalElements === 0) {
+        return null
+      }
+      const randomIdx = Math.floor(Math.random() * countPage.totalElements)
+      const pickedPage =
+        randomIdx === 0 ? countPage : await getTopologyNodes({ page: randomIdx, size: 1 })
+      const picked = pickedPage.content[0]
+      if (!picked) {
+        return null
+      }
+      const trimmedSite = picked.site?.trim()
+      return trimmedSite ? { site: trimmedSite } : { focusNodeId: picked.id }
+    },
+    enabled: needsDefaultTarget,
+    staleTime: Infinity,
+  })
+
+  const effectiveSite =
+    selectedSite ??
+    (needsDefaultTarget ? defaultTargetQuery.data?.site ?? null : null)
+
+  const defaultFocusNodeId = defaultTargetQuery.data?.focusNodeId
+
+  const effectiveRequestFocusIds = useMemo(() => {
+    if (activeFocusIds.length > 0) return activeFocusIds
+    if (kHopAnchorNodeId) return [kHopAnchorNodeId]
+    if (needsDefaultTarget && defaultFocusNodeId) {
+      return [defaultFocusNodeId]
+    }
+    return undefined
+  }, [activeFocusIds, kHopAnchorNodeId, needsDefaultTarget, defaultFocusNodeId])
+
+  const hasTopologyTarget = Boolean(
+    effectiveRequestFocusIds?.length || incidentId || effectiveSite
+  )
+
   // 2d. Fetch bounded topology subgraph from backend whenever focus node(s), k-Hop, or site change
   const {
     data: remoteData,
-    isLoading,
-    isFetching,
-    isError,
-    error,
+    isLoading: isTopologyQueryLoading,
+    isFetching: isTopologyQueryFetching,
+    isError: isTopologyQueryError,
+    error: topologyQueryError,
     refetch,
   } = useQuery({
     queryKey: [
       'topology',
       'graph',
       incidentId ?? null,
-      activeFocusIds,
-      kHopAnchorNodeId ?? null,
+      effectiveRequestFocusIds ?? [],
       currentKHop,
-      selectedSite ?? null,
+      effectiveSite ?? null,
     ],
-    queryFn: () => {
-      const requestFocusIds =
-        activeFocusIds.length > 0
-          ? activeFocusIds
-          : kHopAnchorNodeId
-            ? [kHopAnchorNodeId]
-            : undefined
-
-      return getTopology({
-        focusNodeIds: requestFocusIds,
+    queryFn: () =>
+      getTopology({
+        focusNodeIds: effectiveRequestFocusIds,
         incidentId: incidentId || undefined,
         kHop: currentKHop,
-        site: selectedSite || undefined,
-      })
-    },
-    enabled: !mockData,
+        site: effectiveSite || undefined,
+      }),
+    enabled: !mockData && hasTopologyTarget,
     placeholderData: keepPreviousData,
     staleTime: 30000,
   })
+
+  const isLoading = isTopologyQueryLoading || (needsDefaultTarget && defaultTargetQuery.isLoading)
+  const isFetching = isTopologyQueryFetching || (needsDefaultTarget && defaultTargetQuery.isFetching)
+  const isError = isTopologyQueryError || (needsDefaultTarget && defaultTargetQuery.isError)
+  const error = topologyQueryError ?? defaultTargetQuery.error
 
   // Use provided mockData strictly for Storybook/tests; otherwise use remoteData from API
   const nodes = useMemo(() => {
@@ -451,7 +494,16 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
 
   const handleSiteClick = (site: string) => {
     setKHopAnchorNodeId(null)
-    setSelectedSite((prev) => (prev === site ? null : site))
+    const hasExplicitTarget = Boolean(incidentId || activeFocusIds.length > 0)
+    setSelectedSite((prev) => {
+      if (prev === site) {
+        return hasExplicitTarget ? null : prev
+      }
+      if (!prev && effectiveSite === site && !hasExplicitTarget) {
+        return prev
+      }
+      return site
+    })
   }
 
   const handleResetDisplaySettings = () => {
@@ -749,7 +801,7 @@ export const TopologyPage: React.FC<TopologyPageProps> = ({
               selectedNodeId={selectedNodeId || undefined}
               selectedLinkId={selectedLinkId || undefined}
               focusedNodeIds={Array.from(effectiveFocusedNodeIds)}
-              selectedSite={selectedSite}
+              selectedSite={effectiveSite}
               availableSites={availableSites}
               onSiteClick={handleSiteClick}
               blastRadiusLinkIds={blastRadiusLinkIds}

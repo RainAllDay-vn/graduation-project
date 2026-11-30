@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 public class TopologyServiceImpl implements TopologyService {
@@ -34,6 +33,13 @@ public class TopologyServiceImpl implements TopologyService {
     @Override
     public TopologyGraph getTopology(List<String> focusNodeIds, String incidentId,
                                      Integer kHop, Integer maxNodes, String site) {
+        if (kHop == null || kHop < 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "kHop is required and must be at least 1"
+            );
+        }
+
         List<NetworkDevice> allDevices = getAllDevices();
         List<String> availableSites = allDevices.stream()
                 .map(NetworkDevice::getSite)
@@ -43,9 +49,7 @@ public class TopologyServiceImpl implements TopologyService {
                 .sorted()
                 .toList();
 
-        int effectiveK = (kHop == null || kHop < 1)
-                ? MAX_K_HOP
-                : Math.min(kHop, MAX_K_HOP);
+        int effectiveK = Math.min(kHop, MAX_K_HOP);
         int effectiveMaxNodes = (maxNodes == null || maxNodes < 1)
                 ? DEFAULT_MAX_NODES
                 : Math.min(maxNodes, DEFAULT_MAX_NODES);
@@ -170,11 +174,10 @@ public class TopologyServiceImpl implements TopologyService {
             return siteIds;
         }
 
-        if (allDevices.isEmpty()) {
-            return Collections.emptySet();
-        }
-        NetworkDevice randomDevice = allDevices.get(ThreadLocalRandom.current().nextInt(allDevices.size()));
-        return Set.of(randomDevice.getId());
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "At least one of focusNodeIds, incidentId, or site is required"
+        );
     }
 
     private Set<String> boundedBfs(Set<String> startIds, int maxHops, int maxNodes, GraphIndex index,
