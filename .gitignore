@@ -32,3 +32,6 @@ tools/.demo_state.json
 
 # Local agent skills
 /skills/system/run-workflow/
+
+# Superpowers specs and plans
+/docs/superpowers/
