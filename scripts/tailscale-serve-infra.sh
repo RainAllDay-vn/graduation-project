@@ -36,20 +36,24 @@ read_env_var() {
 validate_port() {
   local name="$1"
   local val="$2"
-  if [[ ! "$val" =~ ^[0-9]+$ ]] || (( val < 1 || val > 65535 )); then
-    echo "Error: $name='$val' must be an integer between 1 and 65535." >&2
+  if [[ ! "$val" =~ ^[1-9][0-9]{0,4}$ ]] || (( 10#$val > 65535 )); then
+    echo "Error: $name='$val' must be an integer between 1 and 65535 without leading zeros." >&2
     exit 1
   fi
 }
 
 check_conflicts() {
   local status_json
-  status_json="$(tailscale serve status --json 2>/dev/null || echo '{}')"
+  if ! status_json="$(tailscale serve status --json)"; then
+    echo "Error: failed to read 'tailscale serve status --json'; aborting before modifying Tailscale Serve." >&2
+    exit 1
+  fi
   [[ -z "$status_json" ]] && status_json='{}'
 
   python3 - "$status_json" "$@" <<'PY'
 import json
 import sys
+from urllib.parse import urlparse
 
 raw = sys.argv[1]
 ports = [int(p) for p in sys.argv[2:]]
@@ -60,17 +64,36 @@ except json.JSONDecodeError as exc:
     sys.stderr.write(f"Error: failed to parse 'tailscale serve status --json': {exc}\n")
     sys.exit(1)
 
+if data is None:
+    data = {}
+if not isinstance(data, dict):
+    sys.stderr.write(f"Error: unexpected 'tailscale serve status --json' root type: {type(data).__name__}\n")
+    sys.exit(1)
+
 tcp = data.get("TCP") or {}
 web = data.get("Web") or {}
 
 for port in ports:
     key = str(port)
-    for host_port in web:
+    for host_port, web_cfg in web.items():
         if host_port.endswith(f":{key}"):
             sys.stderr.write(
                 f"Error: port {port} is already used by Tailscale Serve web handler '{host_port}'.\n"
             )
             sys.exit(1)
+        if isinstance(web_cfg, dict):
+            handlers = web_cfg.get("Handlers") or {}
+            for path, handler in handlers.items():
+                if not isinstance(handler, dict):
+                    continue
+                proxy = handler.get("Proxy") or ""
+                if proxy:
+                    parsed = urlparse(proxy if "://" in proxy else f"http://{proxy}")
+                    if parsed.port == port:
+                        sys.stderr.write(
+                            f"Error: port {port} is already targeted by Tailscale Serve web proxy '{host_port}{path}' -> '{proxy}'.\n"
+                        )
+                        sys.exit(1)
 
     entry = tcp.get(key)
     if entry is None:
@@ -130,6 +153,7 @@ case "$ACTION" in
     tailscale serve status
     ;;
   off)
+    check_conflicts "${PORTS[@]}"
     for port in "${PORTS[@]}"; do
       tailscale serve --tcp="$port" off || true
     done
