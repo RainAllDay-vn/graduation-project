@@ -29,3 +29,6 @@ Thumbs.db
 
 # NOC tools transient demo state
 tools/.demo_state.json
+
+# Local agent skills
+/skills/system/run-workflow/
